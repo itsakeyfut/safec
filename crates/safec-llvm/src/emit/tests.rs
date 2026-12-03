@@ -606,7 +606,7 @@ fn a_call_that_returns_nothing_into_a_local_stores_nothing() {
     let callee = unit.push_function(Function::declaration(v, void, []));
 
     let mut f = Function::new(at, int, []);
-    let nothing = f.push_local(void);
+    let nothing = f.push_local(void, safec_ir::ir::Qualifiers::none());
     let first = f.reserve_block();
     let after = f.push_block(Block {
         elements: Vec::new(),

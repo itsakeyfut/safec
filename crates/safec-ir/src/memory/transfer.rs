@@ -2911,7 +2911,7 @@ impl Analysis for Allocations<'_> {
             read_only_statics: self
                 .statics
                 .iter()
-                .map(|&id| self.unit.static_object(id).read_only)
+                .map(|&id| self.unit.static_object(id).read_only())
                 .collect(),
             certainly_exposed: Table::filled(false, self.locals),
             contents: Table::filled(Cell::none(referents), self.locals),
@@ -4497,9 +4497,9 @@ mod caller_memory {
         let ptr = unit.push_type(Ty::Pointer(int));
         let get = unit.push_function(Function::new(Span::new(file, 2, 5), ptr, []));
         let mut function = Function::new(Span::new(file, 0, 1), int, []);
-        let result = function.push_local(ptr);
-        let other = function.push_local(ptr);
-        let holder = function.push_local(ptr);
+        let result = function.push_local(ptr, crate::ir::Qualifiers::none());
+        let other = function.push_local(ptr, crate::ir::Qualifiers::none());
+        let holder = function.push_local(ptr, crate::ir::Qualifiers::none());
         let call = function.reserve_block();
         let exit = function.reserve_block();
         function.fill_block(

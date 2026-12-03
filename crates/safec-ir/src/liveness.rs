@@ -209,8 +209,8 @@ mod tests {
         let int = unit.push_type(Ty::INT);
         let pointer = unit.push_type(Ty::Pointer(int));
         let mut function = Function::new(at, int, []);
-        let x = function.push_local(pointer);
-        let y = function.push_local(int);
+        let x = function.push_local(pointer, crate::ir::Qualifiers::none());
+        let y = function.push_local(int, crate::ir::Qualifiers::none());
         let writes = function.reserve_block();
         let reads = function.reserve_block();
         let exit = function.reserve_block();

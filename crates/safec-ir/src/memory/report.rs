@@ -1138,7 +1138,7 @@ fn string_ends_inside(analysis: &Allocations<'_>, known: &Known, local: LocalId)
     let Ok(offset) = usize::try_from(offset) else {
         return false;
     };
-    object.read_only
+    object.read_only()
         && matches!(&object.init, crate::ir::StaticInit::Bytes(bytes)
             if bytes.iter().skip(offset).any(|&byte| byte == 0))
 }

@@ -903,7 +903,7 @@ mod tests {
         let mut unit = TranslationUnit::new(a_target());
         let int = unit.push_type(Ty::INT);
         let mut function = Function::new(at, int, []);
-        let local = function.push_local(int);
+        let local = function.push_local(int, crate::ir::Qualifiers::none());
         function.push_block(Block {
             elements: vec![
                 Element::Assign(Operation {

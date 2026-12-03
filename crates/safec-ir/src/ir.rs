@@ -912,10 +912,112 @@ pub struct Static {
     pub linkage: Linkage,
     /// What it holds before the program begins (6.7.9 p10).
     pub init: StaticInit,
+    /// What `const` makes of its bytes. A string literal's are read-only
+    /// (C17 6.4.5 p7). See ADR-0139.
+    pub qualifiers: Qualifiers,
+}
+
+impl Static {
     /// Whether the program may not modify it: one defined `const` at its
     /// innermost element (C17 6.7.3 p6), or a string literal (6.4.5 p7).
     /// See ADR-0120.
-    pub read_only: bool,
+    pub fn read_only(&self) -> bool {
+        self.qualifiers.read_only()
+    }
+}
+
+/// What `const` makes of a storage's bytes: whether they are read-only,
+/// and which levels below each pointer they hold are `const` to its
+/// readers. Every local and every static is made with one, written out as
+/// [`Qualifiers::none`] where it has none, so that a storage nobody said
+/// anything about is a choice somebody made rather than a mark somebody
+/// forgot. See ADR-0139.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Qualifiers {
+    read_only: bool,
+    declared: u32,
+    runs: Vec<Run>,
+}
+
+/// `count` pointers held `stride` bytes apart from byte `start` of a
+/// storage, each read at the same `const` levels. A union lays each of its
+/// members' runs over the same bytes, so runs may overlap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The byte the first pointer starts at.
+    pub start: u64,
+    /// The bytes from one pointer's start to the next's.
+    pub stride: u64,
+    /// How many pointers the run holds.
+    pub count: u64,
+    /// The levels below each pointer at which its readers point at
+    /// `const`: bit `k` where what `k + 1` dereferences read is `const`,
+    /// as [`Function::const_levels`] counts them.
+    pub levels: u32,
+}
+
+impl Run {
+    /// Whether one of this run's pointers starts at byte `at`.
+    fn holds_at(&self, at: u64) -> bool {
+        at.checked_sub(self.start).is_some_and(|from| {
+            self.stride > 0 && from % self.stride == 0 && from / self.stride < self.count
+        })
+    }
+}
+
+impl Qualifiers {
+    /// No byte read-only and no pointer held at a `const` level: a
+    /// temporary, or a storage whose type says nothing `const`.
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// Whether its bytes are read-only, the levels a pointer to it as its
+    /// declared type is read at (an array as the pointer it decays to),
+    /// and the pointers it holds.
+    pub fn new(read_only: bool, declared: u32, runs: Vec<Run>) -> Self {
+        Self {
+            read_only,
+            declared,
+            runs,
+        }
+    }
+
+    /// Whether the program may not modify its bytes (C17 6.7.3 p6).
+    pub fn read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// The levels at which a value of its declared type points at
+    /// `const`, an array's taken as the pointer it decays to: what
+    /// [`Function::const_levels`] answers for a local.
+    pub fn declared(&self) -> u32 {
+        self.declared
+    }
+
+    /// The pointers it holds.
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    /// The levels every reader of the pointer at byte `at` keeps `const`:
+    /// what a union's members over it agree on. `0` where none starts
+    /// there.
+    pub fn least_at(&self, at: u64) -> u32 {
+        let mut readers = self.runs.iter().filter(|run| run.holds_at(at));
+        readers.next().map_or(0, |first| {
+            readers.fold(first.levels, |levels, run| levels & run.levels)
+        })
+    }
+
+    /// The levels any reader of the pointer at byte `at` keeps `const`.
+    /// `0` where none starts there.
+    pub fn most_at(&self, at: u64) -> u32 {
+        self.runs
+            .iter()
+            .filter(|run| run.holds_at(at))
+            .fold(0, |levels, run| levels | run.levels)
+    }
 }
 
 /// What another translation unit may name an object with static storage
@@ -1540,7 +1642,7 @@ enum Body {
 }
 
 /// One parameter, as a call is checked against it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parameter {
     /// Its type, which is the type of the local it becomes.
     pub ty: TyId,
@@ -1567,6 +1669,8 @@ pub struct Parameter {
     /// What the C parameter it stands for is: itself, or a struct passed by
     /// value, which the IR passes as a pointer. See [`Passes`].
     pub passes: Passes,
+    /// What `const` makes of the local it becomes. See ADR-0139.
+    pub qualifiers: Qualifiers,
 }
 
 /// What a parameter of the IR stands for in the C function it lowers.
@@ -1624,6 +1728,7 @@ fn unannotated(ty: TyId) -> Parameter {
         name: None,
         reads_only: false,
         passes: Passes::Value,
+        qualifiers: Qualifiers::none(),
     }
 }
 
@@ -1646,6 +1751,9 @@ pub struct Function {
     /// say `p` rather than `_1`. Only [`Function::with_parameters`] and the
     /// two `push_` methods add to either, so the two are pushed together.
     names: Vec<Option<Span>>,
+    /// What `const` makes of each local, in step with `locals` and pushed
+    /// with it, so no local is made without one. See ADR-0139.
+    qualifiers: Vec<Qualifiers>,
     /// One per parameter, in the order they were declared.
     nonnull: Vec<Option<Promise>>,
     /// One per parameter: [`Parameter::reads_only`].
@@ -1659,9 +1767,6 @@ pub struct Function {
     internal: bool,
     /// Whether the pointer it returns is promised not to be null.
     return_promise: Option<Promise>,
-    /// The locals the program may not modify, each defined `const` at its
-    /// innermost element (C17 6.7.3 p6). See ADR-0120.
-    read_only: Vec<LocalId>,
     /// The locals that hold a variable length array type's length worked
     /// out where a typedef is reached (#1294), which no array's storage
     /// reads: the memory check doubts each where it begins, as it doubts a
@@ -1726,12 +1831,14 @@ impl Function {
     ) -> Self {
         let mut locals = vec![returns];
         let mut names = vec![None];
+        let mut qualifiers = vec![Qualifiers::none()];
         let mut nonnull = Vec::new();
         let mut reads_only = Vec::new();
         let mut passes = Vec::new();
         for parameter in parameters {
             locals.push(parameter.ty);
             names.push(parameter.name);
+            qualifiers.push(parameter.qualifiers);
             nonnull.push(parameter.nonnull);
             reads_only.push(parameter.reads_only);
             passes.push(parameter.passes);
@@ -1742,13 +1849,13 @@ impl Function {
             builtin: None,
             locals,
             names,
+            qualifiers,
             nonnull,
             reads_only,
             passes,
             hatch: false,
             internal: false,
             return_promise: None,
-            read_only: Vec::new(),
             variable_lengths: Vec::new(),
             returns_reads_only: false,
             const_levels: Vec::new(),
@@ -1985,12 +2092,27 @@ impl Function {
         (1..=self.nonnull.len() as u32).map(LocalId)
     }
 
-    /// Add a local the source never wrote, and hand back the id that names it.
-    pub fn push_local(&mut self, ty: TyId) -> LocalId {
+    /// Add a local the source never wrote, with what `const` makes of it,
+    /// and hand back the id that names it.
+    ///
+    /// ```compile_fail
+    /// # use safec_ir::ir::{Function, TyId};
+    /// # fn made(function: &mut Function, ty: TyId) {
+    /// // No local is made without saying what `const` makes of it.
+    /// function.push_local(ty);
+    /// # }
+    /// ```
+    pub fn push_local(&mut self, ty: TyId, qualifiers: Qualifiers) -> LocalId {
         let id = LocalId(self.locals.len() as u32);
         self.locals.push(ty);
         self.names.push(None);
+        self.qualifiers.push(qualifiers);
         id
+    }
+
+    /// What `const` makes of `local`. See ADR-0139.
+    pub fn qualifiers(&self, local: LocalId) -> &Qualifiers {
+        &self.qualifiers[local.index()]
     }
 
     /// What the parameter at `index`, counted from 0, stands for:
@@ -2030,13 +2152,16 @@ impl Function {
     }
 
     /// The levels at which `local` points at `const`: bit `k` where what `k`
-    /// dereferences of it read points at an object defined `const`. See
-    /// ADR-0121.
+    /// dereferences of it read points at an object defined `const`. Its
+    /// declared type's, from its [`Qualifiers`], with what a mark added.
+    /// See ADR-0121 and ADR-0139.
     pub fn const_levels(&self, local: LocalId) -> u32 {
-        self.const_levels
-            .iter()
-            .find(|(each, _)| *each == local)
-            .map_or(0, |(_, levels)| *levels)
+        self.qualifiers(local).declared()
+            | self
+                .const_levels
+                .iter()
+                .find(|(each, _)| *each == local)
+                .map_or(0, |(_, levels)| *levels)
     }
 
     /// Add `levels` to what the value `local` was given points at `const`
@@ -2088,15 +2213,10 @@ impl Function {
         self.returns_reads_only
     }
 
-    /// Say that `local` may not be modified, being defined `const`. See
-    /// ADR-0120.
-    pub fn mark_read_only(&mut self, local: LocalId) {
-        self.read_only.push(local);
-    }
-
-    /// Whether `local` may not be modified, being defined `const`.
+    /// Whether `local` may not be modified, being defined `const`. See
+    /// ADR-0120 and ADR-0139.
     pub fn read_only(&self, local: LocalId) -> bool {
-        self.read_only.contains(&local)
+        self.qualifiers(local).read_only()
     }
 
     /// Say that `local` holds a variable length array type's length, worked
@@ -2115,10 +2235,11 @@ impl Function {
     /// A method of its own rather than a parameter on [`Function::push_local`],
     /// whose callers are nearly all the compiler's own temporaries, which have
     /// no name to give.
-    pub fn push_named_local(&mut self, ty: TyId, name: Span) -> LocalId {
+    pub fn push_named_local(&mut self, ty: TyId, name: Span, qualifiers: Qualifiers) -> LocalId {
         let id = LocalId(self.locals.len() as u32);
         self.locals.push(ty);
         self.names.push(Some(name));
+        self.qualifiers.push(qualifiers);
         id
     }
 

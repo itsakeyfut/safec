@@ -42,8 +42,8 @@ use safec_ir::ir::DOES_NOT_RETURN;
 use safec_ir::ir::{
     Between, BinOp, Bits, Block, BlockId, Called, Declared, Element, FuncId, Function, Intrinsic,
     Length, Linkage, LocalId, Operand, Operation, Origin, Parameter, Passes, Place, Projection,
-    Promise, Rvalue, Shape, Signature, Static, StaticId, StaticInit, StructId, Terminator,
-    TranslationUnit, Ty, TyId, UnOp,
+    Promise, Qualifiers, Run, Rvalue, Shape, Signature, Static, StaticId, StaticInit, StructId,
+    Terminator, TranslationUnit, Ty, TyId, UnOp,
 };
 use safec_ir::source::{SourceMap, Span};
 use safec_ir::target::Target;
@@ -942,9 +942,9 @@ struct FileObject<'a> {
     ty: TyId,
     /// Whether its first declaration said `static`.
     internal: bool,
-    /// Whether the program may not modify it, read off its first declaration.
-    /// See [`Lowering::read_only`].
-    read_only: bool,
+    /// What `const` makes of it, read off its first declaration. See
+    /// [`Lowering::qualifiers`].
+    qualifiers: Qualifiers,
     /// The levels at which a value stored in it points at `const`, read off
     /// its first declaration. See [`Lowering::const_levels`].
     const_levels: u32,
@@ -1041,7 +1041,7 @@ impl<'a> Lowering<'a> {
                 ty: object.ty,
                 linkage,
                 init: StaticInit::Zero,
-                read_only: object.read_only,
+                qualifiers: object.qualifiers,
             });
             self.static_levels.insert(id, object.const_levels);
             self.file_statics.insert(object.name, id);
@@ -1108,7 +1108,7 @@ impl<'a> Lowering<'a> {
                     objects.push(FileObject {
                         name: spelled.to_owned(),
                         ty,
-                        read_only: self.read_only(declaration.ty),
+                        qualifiers: self.qualifiers(declaration.ty, ty),
                         const_levels: self.const_levels(declaration.ty),
                         internal: storage == Some(Storage::Static),
                         defined: false,
@@ -1483,7 +1483,7 @@ impl<'a> Lowering<'a> {
             init,
             // C17 6.4.5 p7: a literal may not be modified, whatever its type
             // says. See ADR-0120.
-            read_only: true,
+            qualifiers: Qualifiers::new(true, 0, Vec::new()),
         });
         self.strings.insert(id, object);
         object
@@ -1628,7 +1628,7 @@ impl<'a> Lowering<'a> {
             at,
         );
         if length > copied {
-            let tail = builder.function.push_local(pointer);
+            let tail = builder.function.push_local(pointer, Qualifiers::none());
             builder.push(Operation {
                 place: Place::local(tail),
                 value: Rvalue::Binary {
@@ -1767,7 +1767,7 @@ impl<'a> Lowering<'a> {
             ty: ir_ty,
             linkage: Linkage::Internal,
             init: start,
-            read_only: self.read_only(ty),
+            qualifiers: self.qualifiers(ty, ir_ty),
         });
         self.static_levels.insert(object, self.const_levels(ty));
         self.static_types.insert(object, ty);
@@ -1796,17 +1796,12 @@ impl<'a> Lowering<'a> {
         };
         let (ty, span) = (*ty, *span);
         let ir_ty = self.ty(span, ty, diagnostics)?;
-        let local = builder.function.push_local(ir_ty);
-        // Marked as a declarator's local is, so that a `const` one is
+        // Made as a declarator's local is, so that a `const` one is
         // storage the program may not modify however a pointer to it
-        // loses the qualifier (#1243 review). Mutation: mark nothing;
+        // loses the qualifier (#1243 review). Mutation: `Qualifiers::none()`;
         // `a_const_compound_literal_is_read_only` is silent.
-        if self.read_only(ty) {
-            builder.function.mark_read_only(local);
-        }
-        builder
-            .function
-            .mark_const_levels(local, self.const_levels(ty));
+        let qualifiers = self.qualifiers(ty, ir_ty);
+        let local = builder.function.push_local(ir_ty, qualifiers);
         self.store_list(builder, local, ty, init, span, diagnostics)?;
         Some(Place::local(local))
     }
@@ -2026,7 +2021,7 @@ impl<'a> Lowering<'a> {
                         unreachable!("an address is held in a local")
                     };
                     let pointer_ty = self.unit.push_type(Ty::Pointer(laid.ty));
-                    let address = builder.function.push_local(pointer_ty);
+                    let address = builder.function.push_local(pointer_ty, Qualifiers::none());
                     // Its levels as `s.m`'s address has them (`Lowering::member`),
                     // which a static's store, leaving, is asked by (#1430 review).
                     if !leaf {
@@ -2055,7 +2050,7 @@ impl<'a> Lowering<'a> {
                             }
                         };
                         let declared = self.ty(at, inner, &mut DiagnosticSink::new())?;
-                        let value = builder.function.push_local(declared);
+                        let value = builder.function.push_local(declared, Qualifiers::none());
                         builder.bit_fields.insert(
                             value,
                             BitField {
@@ -2075,7 +2070,7 @@ impl<'a> Lowering<'a> {
                     };
                     let first = self.decayed(builder, place, at);
                     let pointer_ty = self.unit.push_type(Ty::Pointer(element));
-                    let address = builder.function.push_local(pointer_ty);
+                    let address = builder.function.push_local(pointer_ty, Qualifiers::none());
                     if !leaf {
                         builder
                             .function
@@ -2186,6 +2181,7 @@ impl<'a> Lowering<'a> {
             name: None,
             reads_only,
             passes: Passes::Value,
+            qualifiers: Qualifiers::none(),
         };
         let id = self.unit.push_function(Function::builtin_with_parameters(
             name,
@@ -2217,7 +2213,7 @@ impl<'a> Lowering<'a> {
     fn reach_static(&mut self, builder: &mut Builder, object: StaticId, span: Span) -> Place {
         let ty = self.unit.static_object(object).ty;
         let pointer = self.unit.push_type(Ty::Pointer(ty));
-        let address = builder.function.push_local(pointer);
+        let address = builder.function.push_local(pointer, Qualifiers::none());
         // **As a pointer to it would be declared**: `const` at its first
         // level where the static is, and below where what it holds is, so a
         // store of a literal into `const char *G` is no write the static's
@@ -2230,7 +2226,7 @@ impl<'a> Lowering<'a> {
         let held = self.static_levels.get(&object).copied().unwrap_or(0);
         let levels = match self.unit.ty(ty) {
             Ty::Array { .. } => held,
-            _ => held << 1 | u32::from(self.unit.static_object(object).read_only),
+            _ => held << 1 | u32::from(self.unit.static_object(object).read_only()),
         };
         builder.function.mark_const_levels(address, levels);
         builder.push(Operation {
@@ -2283,7 +2279,7 @@ impl<'a> Lowering<'a> {
                     ty,
                     linkage: Linkage::Internal,
                     init,
-                    read_only: self.read_only(declaration.ty),
+                    qualifiers: self.qualifiers(declaration.ty, ty),
                 });
                 self.static_types.insert(id, declaration.ty);
                 self.static_levels
@@ -2299,7 +2295,7 @@ impl<'a> Lowering<'a> {
                             ty,
                             linkage: Linkage::Declared,
                             init: StaticInit::Zero,
-                            read_only: self.read_only(declaration.ty),
+                            qualifiers: self.qualifiers(declaration.ty, ty),
                         });
                         self.static_levels
                             .insert(id, self.const_levels(declaration.ty));
@@ -2422,16 +2418,6 @@ impl<'a> Lowering<'a> {
             }
             if self.standing_variadic(name) {
                 declared = declared.variadic();
-            }
-            // **And at which levels each parameter points at `const`**, as a
-            // definition's are, so a call to a body this unit does not have
-            // asks what it hands below the first level by the same type
-            // (#1134). See ADR-0121.
-            if let Parameters::Prototype(written) = &parameters {
-                let locals: Vec<_> = declared.parameters().collect();
-                for (parameter, local) in written.iter().zip(locals) {
-                    declared.mark_const_levels(local, self.const_levels(parameter.ty));
-                }
             }
             // A written promise is believed of a function this unit does not
             // define, since nobody here can ask its body: the boundary
@@ -2638,6 +2624,7 @@ impl<'a> Lowering<'a> {
                 name: None,
                 reads_only: false,
                 passes: Passes::StructReturn,
+                qualifiers: Qualifiers::none(),
             });
             returns = self.unit.push_type(Ty::Void);
         }
@@ -2679,6 +2666,7 @@ impl<'a> Lowering<'a> {
                         name: parameter.name,
                         reads_only: false,
                         passes: Passes::StructCopy,
+                        qualifiers: Qualifiers::none(),
                     });
                     continue;
                 }
@@ -2699,6 +2687,7 @@ impl<'a> Lowering<'a> {
                     },
                     name: parameter.name,
                     passes: Passes::Value,
+                    qualifiers: self.qualifiers(parameter.ty, ty),
                 });
             }
         }
@@ -2725,7 +2714,7 @@ impl<'a> Lowering<'a> {
             .place_ty(&builder.function, &place)
             .expect("a place this lowering built has a type");
         let pointer = self.unit.push_type(Ty::Pointer(ty));
-        let address = builder.function.push_local(pointer);
+        let address = builder.function.push_local(pointer, Qualifiers::none());
         builder.push(Operation {
             place: Place::local(address),
             value: Rvalue::Address(place),
@@ -3226,12 +3215,7 @@ impl<'a> Lowering<'a> {
             {
                 if function.passes(index + hidden) == Passes::StructCopy {
                     function.mark_const_levels(local, self.pointing_at_levels(parameter.ty));
-                    continue;
                 }
-                if self.read_only(parameter.ty) {
-                    function.mark_read_only(local);
-                }
-                function.mark_const_levels(local, self.const_levels(parameter.ty));
             }
         }
         if hatch {
@@ -3310,7 +3294,7 @@ impl<'a> Lowering<'a> {
         for (written, ty, pointer) in struct_parameters {
             let at = written.unwrap_or(name);
             let lowered = self.ty(at, ty, diagnostics)?;
-            let copy = builder.function.push_local(lowered);
+            let copy = builder.function.push_local(lowered, Qualifiers::none());
             let levels = self.const_levels(ty);
             builder.function.mark_const_levels(copy, levels);
             self.copy_struct(
@@ -4067,22 +4051,18 @@ impl<'a> Lowering<'a> {
                     // one with no initializer writes nothing: a local is made and
                     // left alone until something assigns to it.
                     if let Some(name) = name {
-                        let read_only = self.read_only(ty);
-                        let const_levels = self.const_levels(ty);
+                        let written = ty;
                         let variable =
                             self.variable_length(builder, ty, specified, span, diagnostics)?;
                         let ty = match variable {
                             Some(ty) => ty,
                             None => self.ty(span, ty, diagnostics)?,
                         };
-                        let local = builder.function.push_named_local(ty, name);
+                        let qualifiers = self.qualifiers(written, ty);
+                        let local = builder.function.push_named_local(ty, name, qualifiers);
                         if variable.is_some() {
                             self.vla_types.insert(local, ty);
                         }
-                        if read_only {
-                            builder.function.mark_read_only(local);
-                        }
-                        builder.function.mark_const_levels(local, const_levels);
                         self.locals.insert(name, local);
 
                         // Only a scope narrower than the function's own body. The
@@ -4485,7 +4465,7 @@ impl<'a> Lowering<'a> {
             .controlling(condition)
             .expect("the type check refuses a `switch` on no integer");
         let at = self.ty(asked, controlling, diagnostics)?;
-        let held = builder.function.push_local(at);
+        let held = builder.function.push_local(at, Qualifiers::none());
         builder.push(Operation {
             place: Place::local(held),
             value: Rvalue::Use(value),
@@ -4513,7 +4493,7 @@ impl<'a> Lowering<'a> {
         // 260 past the memory check's bound, measured by review: what that
         // check holds grows with blocks times locals squared.
         builder.switch(dispatch);
-        let equal = builder.function.push_local(at);
+        let equal = builder.function.push_local(at, Qualifiers::none());
         let mut default = None;
         let mut pads = Vec::new();
         for &label in self.resolution.labels_of_switch(id) {
@@ -5010,7 +4990,7 @@ impl<'a> Lowering<'a> {
                     let from = places.pop().expect("a struct argument");
                     let span = self.ast.expr(id).span();
                     let ty = self.ty_of(id, diagnostics)?;
-                    let copy = builder.function.push_local(ty);
+                    let copy = builder.function.push_local(ty, Qualifiers::none());
                     // **The copy is the callee's parameter, and lives only
                     // until the call returns** (C17 6.2.4 p2, 6.9.1 p9): its
                     // storage begins here and the call ends it, so a pointer
@@ -5023,7 +5003,7 @@ impl<'a> Lowering<'a> {
                     self.argument_copies.push(copy);
                     self.copy_struct(builder, Place::local(copy), from, span)?;
                     let pointer = self.unit.push_type(Ty::Pointer(ty));
-                    let address = builder.function.push_local(pointer);
+                    let address = builder.function.push_local(pointer, Qualifiers::none());
                     builder.push(Operation {
                         place: Place::local(address),
                         value: Rvalue::Address(Place::local(copy)),
@@ -5734,7 +5714,7 @@ impl<'a> Lowering<'a> {
             return Operand::Copy(place);
         };
         let pointer = self.unit.push_type(Ty::Pointer(element));
-        let first = builder.function.push_local(pointer);
+        let first = builder.function.push_local(pointer, Qualifiers::none());
         // **By the last step**, whatever precedes it: an array reached
         // through a pointer decays to that pointer. Asked of the shape
         // instead, `[Index, Deref]` would have been an `Indexed` place and
@@ -6130,7 +6110,7 @@ impl<'a> Lowering<'a> {
                             Some(at) => self.ty(span, at, diagnostics)?,
                             None => ty,
                         };
-                        let into = builder.function.push_local(at);
+                        let into = builder.function.push_local(at, Qualifiers::none());
                         // **A pointer moved keeps the `const` levels of the
                         // one it moved**; a comparison or an integer is no
                         // pointer and takes none. See `Lowering::moved_levels`.
@@ -6156,7 +6136,7 @@ impl<'a> Lowering<'a> {
                         let result = if at == ty {
                             into
                         } else {
-                            let result = builder.function.push_local(ty);
+                            let result = builder.function.push_local(ty, Qualifiers::none());
                             builder.push(Operation {
                                 place: Place::local(result),
                                 value: Rvalue::Use(Operand::Copy(Place::local(into))),
@@ -6313,7 +6293,7 @@ impl<'a> Lowering<'a> {
                             None
                         };
                         if let Some(ty) = passed {
-                            let promoted = builder.function.push_local(ty);
+                            let promoted = builder.function.push_local(ty, Qualifiers::none());
                             builder.push(Operation {
                                 place: Place::local(promoted),
                                 value: Rvalue::Use(arguments[index].clone()),
@@ -6337,9 +6317,9 @@ impl<'a> Lowering<'a> {
                 // (#1201).
                 if self.returns_a_struct(&builder.function, &called) {
                     let ty = self.ty_of(id, diagnostics)?;
-                    let result = builder.function.push_local(ty);
+                    let result = builder.function.push_local(ty, Qualifiers::none());
                     let pointer = self.unit.push_type(Ty::Pointer(ty));
-                    let address = builder.function.push_local(pointer);
+                    let address = builder.function.push_local(pointer, Qualifiers::none());
                     builder.push(Operation {
                         place: Place::local(address),
                         value: Rvalue::Address(Place::local(result)),
@@ -6483,7 +6463,7 @@ impl<'a> Lowering<'a> {
                         places.push(place.deref());
                     }
                     None => {
-                        let addressed = builder.function.push_local(addressed);
+                        let addressed = builder.function.push_local(addressed, Qualifiers::none());
                         let declared = Self::moved_levels(
                             &builder.function,
                             Function::const_levels,
@@ -6639,7 +6619,7 @@ impl<'a> Lowering<'a> {
             if pointer.steps().is_empty() {
                 return Some(pointer.local);
             }
-            let into = builder.function.push_local(pointer_ty);
+            let into = builder.function.push_local(pointer_ty, Qualifiers::none());
             let operand = Operand::Copy(pointer);
             let carried =
                 Self::moved_levels(&builder.function, Function::carried_levels, [&operand]);
@@ -6656,7 +6636,7 @@ impl<'a> Lowering<'a> {
             });
             return Some(into);
         }
-        let into = builder.function.push_local(pointer_ty);
+        let into = builder.function.push_local(pointer_ty, Qualifiers::none());
         if let Some(written) = self.types.of(base) {
             builder
                 .function
@@ -6719,7 +6699,7 @@ impl<'a> Lowering<'a> {
             Projection::Field(u32::try_from(index).expect("fewer than 2^32 members"))
         }));
         let pointer_ty = self.unit.push_type(Ty::Pointer(member_ty));
-        let address = builder.function.push_local(pointer_ty);
+        let address = builder.function.push_local(pointer_ty, Qualifiers::none());
         let mut levels = Self::moved_levels(
             &builder.function,
             Function::const_levels,
@@ -6946,7 +6926,7 @@ impl<'a> Lowering<'a> {
     /// A temporary of type `ty` holding `value`: one step of taking a
     /// bit-field out of its unit or putting it back.
     fn bit_step(&mut self, builder: &mut Builder, ty: TyId, value: Rvalue, span: Span) -> LocalId {
-        let local = builder.function.push_local(ty);
+        let local = builder.function.push_local(ty, Qualifiers::none());
         builder.push(Operation {
             place: Place::local(local),
             value,
@@ -7084,7 +7064,7 @@ impl<'a> Lowering<'a> {
                         let counted = self.value(builder, length, diagnostics)?;
                         let (rank, sign) = self.unit.target().size_type();
                         let size = self.unit.push_type(Ty::Integer { rank, sign });
-                        let held = builder.function.push_local(size);
+                        let held = builder.function.push_local(size, Qualifiers::none());
                         let scope = self.scopes.last_mut().expect("a scope is open");
                         scope.declared.push(held);
                         builder.element(Element::StorageLive {
@@ -7177,7 +7157,7 @@ impl<'a> Lowering<'a> {
         };
         let (rank, sign) = self.unit.target().size_type();
         let size = self.unit.push_type(Ty::Integer { rank, sign });
-        let held = builder.function.push_local(size);
+        let held = builder.function.push_local(size, Qualifiers::none());
         builder.push(Operation {
             place: Place::local(held),
             value: Rvalue::Use(counted),
@@ -7363,6 +7343,99 @@ impl<'a> Lowering<'a> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// What `const` makes of a storage of type `ty`, laid out as `laid`:
+    /// the one place a local's or a static's [`Qualifiers`] is built from
+    /// its type. See ADR-0139.
+    fn qualifiers(&self, ty: TypeId, laid: TyId) -> Qualifiers {
+        let mut runs = Vec::new();
+        self.runs(ty, laid, 0, &mut runs);
+        Qualifiers::new(self.read_only(ty), self.const_levels(ty), runs)
+    }
+
+    /// Every object pointer a storage of type `ty`, laid out as `laid`,
+    /// holds from `at` bytes into it, with the levels its declared type
+    /// points at `const`: through elements, members, and every member of a
+    /// union over the same bytes. A function pointer is no reader of data,
+    /// and a bit-field holds no pointer, as [`Self::pointers_at`] says.
+    ///
+    /// **An array's elements are one run**, not one per element, so a
+    /// table of a million pointers is one entry. Mutation: push one run per
+    /// element; `a_table_of_pointers_is_one_run` fails.
+    fn runs(&self, ty: TypeId, laid: TyId, at: u64, runs: &mut Vec<Run>) {
+        match (self.ast.ty(self.ast.unqualified(ty)), self.unit.ty(laid)) {
+            (Type::Pointer(pointee), Ty::Pointer(_)) => {
+                let code = matches!(
+                    self.ast.ty(self.ast.unqualified(*pointee)),
+                    Type::Function { .. }
+                );
+                if !code {
+                    runs.push(Run {
+                        start: at,
+                        stride: self.unit.size_of(laid).unwrap_or(1).max(1),
+                        count: 1,
+                        levels: self.const_levels(ty),
+                    });
+                }
+            }
+            (
+                Type::Array { element, .. },
+                Ty::Array {
+                    element: each,
+                    length,
+                },
+            ) => {
+                let Some(size) = self.unit.size_of(each).filter(|&size| size > 0) else {
+                    return;
+                };
+                // A flexible array member's elements, and a variable length
+                // array's, are as many as its storage holds.
+                let count = match length.constant() {
+                    Some(0) | None => u64::MAX,
+                    Some(count) => count,
+                };
+                let mut inner = Vec::new();
+                self.runs(*element, each, 0, &mut inner);
+                for run in inner {
+                    if run.start == 0 && run.stride.saturating_mul(run.count) == size {
+                        // An array of arrays of pointers is pointers end
+                        // to end.
+                        runs.push(Run {
+                            start: at,
+                            count: run.count.saturating_mul(count),
+                            ..run
+                        });
+                        continue;
+                    }
+                    for k in 0..run.count {
+                        runs.push(Run {
+                            start: at + run.start + k * run.stride,
+                            stride: size,
+                            count,
+                            levels: run.levels,
+                        });
+                    }
+                }
+            }
+            (Type::Struct { .. }, Ty::Struct(id)) => {
+                let Some(Type::Struct {
+                    members: Some(members),
+                    ..
+                }) = self.laid_definition(id).map(|ty| self.ast.ty(ty))
+                else {
+                    return;
+                };
+                for (declaration, member) in
+                    members.iter().zip(&self.unit.struct_layout(id).members)
+                {
+                    if member.bits.is_none() {
+                        self.runs(declaration.ty, member.ty, at + member.offset, runs);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -7771,7 +7844,7 @@ impl<'a> Lowering<'a> {
         diagnostics: &mut DiagnosticSink,
     ) -> Option<LocalId> {
         let ty = self.ty_of(id, diagnostics)?;
-        let local = builder.function.push_local(ty);
+        let local = builder.function.push_local(ty, Qualifiers::none());
         if let Some(ty) = self.types.of(id) {
             let levels = self.const_levels(ty);
             builder.function.mark_const_levels(local, levels);
@@ -7907,7 +7980,7 @@ impl<'a> Lowering<'a> {
         // promoted type and the other operand's (C17 6.5.16.2 p3).
         if let Some(at) = self.types.operated(id) {
             let at = self.ty(self.ast.expr(id).span(), at, diagnostics)?;
-            return Some(builder.function.push_local(at));
+            return Some(builder.function.push_local(at, Qualifiers::none()));
         }
         let ty = self
             .unit
@@ -7920,14 +7993,14 @@ impl<'a> Lowering<'a> {
         // asks a fourth kind whether an operation on it happens at its own
         // type.
         Some(match self.unit.ty(ty) {
-            Ty::Pointer(_) => builder.function.push_local(ty),
+            Ty::Pointer(_) => builder.function.push_local(ty, Qualifiers::none()),
             Ty::Integer {
                 rank: Rank::Char | Rank::Short | Rank::Int | Rank::Long | Rank::LongLong,
                 sign: _,
             } => unreachable!("the type check records what an integer is computed at"),
             Ty::Void => {
                 let int = self.unit.push_type(Ty::INT);
-                builder.function.push_local(int)
+                builder.function.push_local(int, Qualifiers::none())
             }
             // An array is no modifiable lvalue (C17 6.3.2.1 p1), so it is the
             // operand of no compound assignment and no `++` or `--`, which

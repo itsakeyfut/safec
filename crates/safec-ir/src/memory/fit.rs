@@ -770,9 +770,9 @@ mod tests {
         });
         let ptr = unit.push_type(Ty::Pointer(int));
         let mut function = Function::new(Span::new(file, 0, 1), int, []);
-        let c = function.push_local(char);
-        let a = function.push_local(pair);
-        let p = function.push_local(ptr);
+        let c = function.push_local(char, crate::ir::Qualifiers::none());
+        let a = function.push_local(pair, crate::ir::Qualifiers::none());
+        let p = function.push_local(ptr, crate::ir::Qualifiers::none());
         let block = function.reserve_block();
         function.fill_block(
             block,
