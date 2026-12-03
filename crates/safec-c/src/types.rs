@@ -4716,10 +4716,22 @@ impl Checker<'_> {
     /// [`Checker::conditional`] ask. `assignable` answers an array source as
     /// this pointer without building it, since its callers hold the tree
     /// immutably (#621).
+    ///
+    /// **A `const` array's pointer points at `const`**: C17 6.7.3 p10 makes
+    /// a qualified array type's elements qualified, and `const B b` with
+    /// `typedef char B[8]` qualifies the array and not its `char`. Decayed
+    /// to `char *`, `b[0] = 1` was accepted where clang refuses it (#1414
+    /// review). Mutation: decay to the element as written;
+    /// `a_const_typedef_d_array_s_element_cannot_be_written` is accepted.
     fn decayed(&mut self, ast: &mut Ast, ty: TypeId) -> TypeId {
         match ast.ty(ty) {
             Type::Array { element, .. } => {
                 let element = *element;
+                let element = if ast.is_const(ty) {
+                    ast.push_const(element)
+                } else {
+                    element
+                };
                 ast.push_type(Type::Pointer(element))
             }
             Type::Function { .. } => ast.push_type(Type::Pointer(ty)),
@@ -5917,8 +5929,11 @@ impl Checker<'_> {
             // pointer assigned to an integer. Left unanswered, both built
             // once the lowering read arrays, and the first dereferenced an
             // `int` as a pointer with nothing said (#621).
+            // A `const` array's elements are `const` whatever its element
+            // type says, as `Checker::decayed` says.
             (Type::Pointer(target_pointee), Type::Array { element, .. }) => Some(
-                (!ast.is_const(*element) || ast.is_const(*target_pointee))
+                (!(ast.is_const(*element) || ast.is_const(source))
+                    || ast.is_const(*target_pointee))
                     && (self.compatible_unqualified(ast, *target_pointee, *element)
                         || matches!(ast.ty(*target_pointee), Type::Void)),
             ),
