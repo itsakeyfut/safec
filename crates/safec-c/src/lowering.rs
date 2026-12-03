@@ -3294,9 +3294,8 @@ impl<'a> Lowering<'a> {
         for (written, ty, pointer) in struct_parameters {
             let at = written.unwrap_or(name);
             let lowered = self.ty(at, ty, diagnostics)?;
-            let copy = builder.function.push_local(lowered, Qualifiers::none());
-            let levels = self.const_levels(ty);
-            builder.function.mark_const_levels(copy, levels);
+            let qualifiers = self.copy_qualifiers(Some(ty), lowered);
+            let copy = builder.function.push_local(lowered, qualifiers);
             self.copy_struct(
                 &mut builder,
                 Place::local(copy),
@@ -4990,7 +4989,8 @@ impl<'a> Lowering<'a> {
                     let from = places.pop().expect("a struct argument");
                     let span = self.ast.expr(id).span();
                     let ty = self.ty_of(id, diagnostics)?;
-                    let copy = builder.function.push_local(ty, Qualifiers::none());
+                    let qualifiers = self.copy_qualifiers(self.types.of(id), ty);
+                    let copy = builder.function.push_local(ty, qualifiers);
                     // **The copy is the callee's parameter, and lives only
                     // until the call returns** (C17 6.2.4 p2, 6.9.1 p9): its
                     // storage begins here and the call ends it, so a pointer
@@ -6317,7 +6317,8 @@ impl<'a> Lowering<'a> {
                 // (#1201).
                 if self.returns_a_struct(&builder.function, &called) {
                     let ty = self.ty_of(id, diagnostics)?;
-                    let result = builder.function.push_local(ty, Qualifiers::none());
+                    let qualifiers = self.copy_qualifiers(self.types.of(id), ty);
+                    let result = builder.function.push_local(ty, qualifiers);
                     let pointer = self.unit.push_type(Ty::Pointer(ty));
                     let address = builder.function.push_local(pointer, Qualifiers::none());
                     builder.push(Operation {
@@ -7350,35 +7351,50 @@ impl<'a> Lowering<'a> {
     /// the one place a local's or a static's [`Qualifiers`] is built from
     /// its type. See ADR-0139.
     fn qualifiers(&self, ty: TypeId, laid: TyId) -> Qualifiers {
-        let mut runs = Vec::new();
-        self.runs(ty, laid, 0, &mut runs);
-        Qualifiers::new(self.read_only(ty), self.const_levels(ty), runs)
+        Qualifiers::new(
+            self.read_only(ty),
+            self.const_levels(ty),
+            self.runs(ty, laid),
+        )
+    }
+
+    /// [`Self::qualifiers`], for a copy this compiler makes of a struct
+    /// passed or returned by value: its pointers laid out as the type's,
+    /// so that what a pointer to the copy holds is asked as the original
+    /// would be, and its own bytes writable, as no mark ever made one
+    /// read-only before ADR-0139, since the copy is written by the copy
+    /// that makes it.
+    ///
+    /// Mutation: `Qualifiers::none()` at the three copies;
+    /// `a_struct_copy_lays_out_the_pointers_its_type_holds` fails.
+    fn copy_qualifiers(&self, ty: Option<TypeId>, laid: TyId) -> Qualifiers {
+        ty.map_or_else(Qualifiers::none, |ty| {
+            Qualifiers::new(false, self.const_levels(ty), self.runs(ty, laid))
+        })
     }
 
     /// Every object pointer a storage of type `ty`, laid out as `laid`,
-    /// holds from `at` bytes into it, with the levels its declared type
-    /// points at `const`: through elements, members, and every member of a
-    /// union over the same bytes. A function pointer is no reader of data,
-    /// and a bit-field holds no pointer, as [`Self::pointers_at`] says.
+    /// holds, with the levels its declared type points at `const`: through
+    /// elements, members, and every member of a union over the same bytes.
+    /// A function pointer is no reader of data. A bit-field's type is an
+    /// integer, which holds none.
     ///
-    /// **An array's elements are one run**, not one per element, so a
-    /// table of a million pointers is one entry. Mutation: push one run per
-    /// element; `a_table_of_pointers_is_one_run` fails.
-    fn runs(&self, ty: TypeId, laid: TyId, at: u64, runs: &mut Vec<Run>) {
+    /// An array's elements are one [`Run`] whatever its length, laid out
+    /// once for the element: see [`Qualifiers`].
+    fn runs(&self, ty: TypeId, laid: TyId) -> Vec<Run> {
         match (self.ast.ty(self.ast.unqualified(ty)), self.unit.ty(laid)) {
             (Type::Pointer(pointee), Ty::Pointer(_)) => {
                 let code = matches!(
                     self.ast.ty(self.ast.unqualified(*pointee)),
                     Type::Function { .. }
                 );
-                if !code {
-                    runs.push(Run {
-                        start: at,
-                        stride: self.unit.size_of(laid).unwrap_or(1).max(1),
-                        count: 1,
-                        levels: self.const_levels(ty),
-                    });
+                if code {
+                    return Vec::new();
                 }
+                // A pointer always has a size; `1` only keeps a stride
+                // above zero should the target ever not say.
+                let size = self.unit.size_of(laid).unwrap_or(1);
+                vec![Run::pointer(0, size, self.const_levels(ty))]
             }
             (
                 Type::Array { element, .. },
@@ -7388,7 +7404,7 @@ impl<'a> Lowering<'a> {
                 },
             ) => {
                 let Some(size) = self.unit.size_of(each).filter(|&size| size > 0) else {
-                    return;
+                    return Vec::new();
                 };
                 // A flexible array member's elements, and a variable length
                 // array's, are as many as its storage holds.
@@ -7396,28 +7412,9 @@ impl<'a> Lowering<'a> {
                     Some(0) | None => u64::MAX,
                     Some(count) => count,
                 };
-                let mut inner = Vec::new();
-                self.runs(*element, each, 0, &mut inner);
-                for run in inner {
-                    if run.start == 0 && run.stride.saturating_mul(run.count) == size {
-                        // An array of arrays of pointers is pointers end
-                        // to end.
-                        runs.push(Run {
-                            start: at,
-                            count: run.count.saturating_mul(count),
-                            ..run
-                        });
-                        continue;
-                    }
-                    for k in 0..run.count {
-                        runs.push(Run {
-                            start: at + run.start + k * run.stride,
-                            stride: size,
-                            count,
-                            levels: run.levels,
-                        });
-                    }
-                }
+                Run::repeated(0, size, count, self.runs(*element, each))
+                    .into_iter()
+                    .collect()
             }
             (Type::Struct { .. }, Ty::Struct(id)) => {
                 let Some(Type::Struct {
@@ -7425,17 +7422,19 @@ impl<'a> Lowering<'a> {
                     ..
                 }) = self.laid_definition(id).map(|ty| self.ast.ty(ty))
                 else {
-                    return;
+                    return Vec::new();
                 };
-                for (declaration, member) in
-                    members.iter().zip(&self.unit.struct_layout(id).members)
-                {
-                    if member.bits.is_none() {
-                        self.runs(declaration.ty, member.ty, at + member.offset, runs);
-                    }
-                }
+                members
+                    .iter()
+                    .zip(&self.unit.struct_layout(id).members)
+                    .flat_map(|(declaration, member)| {
+                        self.runs(declaration.ty, member.ty)
+                            .into_iter()
+                            .map(|run| run.moved(member.offset))
+                    })
+                    .collect()
             }
-            _ => {}
+            _ => Vec::new(),
         }
     }
 

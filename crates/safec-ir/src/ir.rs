@@ -927,11 +927,20 @@ impl Static {
 }
 
 /// What `const` makes of a storage's bytes: whether they are read-only,
-/// and which levels below each pointer they hold are `const` to its
-/// readers. Every local and every static is made with one, written out as
+/// and at which levels below each pointer it holds its readers point at
+/// `const`. Every local and every static is made with one, written out as
 /// [`Qualifiers::none`] where it has none, so that a storage nobody said
 /// anything about is a choice somebody made rather than a mark somebody
 /// forgot. See ADR-0139.
+///
+/// **What it holds is a tree shaped like the type, not a list of
+/// pointers**: an array is one [`Run`] whatever its length, and an array
+/// of structs holding an array of pointers is a run of runs. Laid out one
+/// pointer at a time, `struct { int n; char *t[1 << 24]; } a[2]` made
+/// millions of entries and the memory check paid for them on every static
+/// (#1448 review). Mutation: flatten [`Run::repeated`] into one run per
+/// element; `a_struct_s_table_in_an_array_is_not_laid_out_pointer_by_pointer`
+/// fails.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Qualifiers {
     read_only: bool,
@@ -939,42 +948,143 @@ pub struct Qualifiers {
     runs: Vec<Run>,
 }
 
-/// `count` pointers held `stride` bytes apart from byte `start` of a
-/// storage, each read at the same `const` levels. A union lays each of its
-/// members' runs over the same bytes, so runs may overlap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `count` of the same thing laid `stride` bytes apart from byte `start`
+/// of a storage: one pointer each, or a layout of its own each. A union
+/// lays each of its members' runs over the same bytes, so runs may
+/// overlap, and a reader of a byte is every run that holds a pointer
+/// there.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
-    /// The byte the first pointer starts at.
-    pub start: u64,
-    /// The bytes from one pointer's start to the next's.
-    pub stride: u64,
-    /// How many pointers the run holds.
-    pub count: u64,
-    /// The levels below each pointer at which its readers point at
-    /// `const`: bit `k` where what `k + 1` dereferences read is `const`,
-    /// as [`Function::const_levels`] counts them.
-    pub levels: u32,
+    start: u64,
+    stride: u64,
+    count: u64,
+    holds: Holds,
+}
+
+/// What each repetition of a [`Run`] is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Holds {
+    /// A pointer whose readers point at `const` at these levels below it:
+    /// bit `k` where what `k + 1` dereferences read is `const`, as
+    /// [`Function::const_levels`] counts them.
+    Pointer(u32),
+    /// A layout of its own, at offsets from the repetition's start.
+    Layout(Vec<Run>),
 }
 
 impl Run {
-    /// Whether one of this run's pointers starts at byte `at`.
-    fn holds_at(&self, at: u64) -> bool {
-        at.checked_sub(self.start).is_some_and(|from| {
-            self.stride > 0 && from % self.stride == 0 && from / self.stride < self.count
+    /// One pointer at byte `start`, `size` bytes wide, read at `levels`.
+    pub fn pointer(start: u64, size: u64, levels: u32) -> Self {
+        Self {
+            start,
+            stride: size.max(1),
+            count: 1,
+            holds: Holds::Pointer(levels),
+        }
+    }
+
+    /// `count` elements `stride` bytes apart from byte `start`, each laid
+    /// out as `element`, where `element` is what one element holds from
+    /// its own start: `None` where an element holds no pointer.
+    ///
+    /// An element that is one pointer, or pointers end to end that fill
+    /// it, stays one run of pointers, so an array of arrays of pointers is
+    /// as flat as an array of pointers.
+    pub fn repeated(start: u64, stride: u64, count: u64, element: Vec<Run>) -> Option<Self> {
+        let stride = stride.max(1);
+        if let [
+            only @ Run {
+                holds: Holds::Pointer(levels),
+                ..
+            },
+        ] = element.as_slice()
+        {
+            let levels = *levels;
+            if only.count == 1 {
+                return Some(Self {
+                    start: start + only.start,
+                    stride,
+                    count,
+                    holds: Holds::Pointer(levels),
+                });
+            }
+            if only.start == 0 && only.stride.checked_mul(only.count) == Some(stride) {
+                return Some(Self {
+                    start,
+                    stride: only.stride,
+                    count: only.count.saturating_mul(count),
+                    holds: Holds::Pointer(levels),
+                });
+            }
+        }
+        (!element.is_empty()).then_some(Self {
+            start,
+            stride,
+            count,
+            holds: Holds::Layout(element),
         })
+    }
+
+    /// The same run, `by` bytes further into the storage: a member's runs
+    /// laid at the member's offset.
+    pub fn moved(self, by: u64) -> Self {
+        Self {
+            start: self.start + by,
+            ..self
+        }
+    }
+
+    /// Every pointer of this run starting at byte `at`, each handed to
+    /// `each` with its levels.
+    fn readers_at(&self, at: u64, each: &mut impl FnMut(u32)) {
+        let Some(from) = at.checked_sub(self.start) else {
+            return;
+        };
+        if from / self.stride >= self.count {
+            return;
+        }
+        let within = from % self.stride;
+        match &self.holds {
+            Holds::Pointer(levels) => {
+                if within == 0 {
+                    each(*levels);
+                }
+            }
+            Holds::Layout(runs) => {
+                for run in runs {
+                    run.readers_at(within, each);
+                }
+            }
+        }
+    }
+
+    /// How many runs this is, at every depth.
+    fn entries(&self) -> usize {
+        1 + match &self.holds {
+            Holds::Pointer(_) => 0,
+            Holds::Layout(runs) => runs.iter().map(Run::entries).sum(),
+        }
     }
 }
 
 impl Qualifiers {
     /// No byte read-only and no pointer held at a `const` level: a
-    /// temporary, or a storage whose type says nothing `const`.
+    /// temporary holding no pointer, or a storage whose type says nothing
+    /// `const`.
     pub fn none() -> Self {
         Self::default()
     }
 
-    /// Whether its bytes are read-only, the levels a pointer to it as its
-    /// declared type is read at (an array as the pointer it decays to),
-    /// and the pointers it holds.
+    /// Make one from, in order: whether its bytes are read-only; the
+    /// levels at which a value of its declared type points at `const`, an
+    /// array's taken as the pointer it decays to; and the pointers it
+    /// holds.
+    ///
+    /// The declared levels are given rather than worked out from the runs,
+    /// because they are a different question for an array or a struct: a
+    /// pointer read at offset 0 of `const char *t[2]` is read at the levels
+    /// one below `t` decayed, and a struct's first member says nothing of
+    /// the struct.
     pub fn new(read_only: bool, declared: u32, runs: Vec<Run>) -> Self {
         Self {
             read_only,
@@ -995,28 +1105,33 @@ impl Qualifiers {
         self.declared
     }
 
-    /// The pointers it holds.
-    pub fn runs(&self) -> &[Run] {
-        &self.runs
-    }
-
     /// The levels every reader of the pointer at byte `at` keeps `const`:
     /// what a union's members over it agree on. `0` where none starts
     /// there.
     pub fn least_at(&self, at: u64) -> u32 {
-        let mut readers = self.runs.iter().filter(|run| run.holds_at(at));
-        readers.next().map_or(0, |first| {
-            readers.fold(first.levels, |levels, run| levels & run.levels)
-        })
+        let mut least = None;
+        for run in &self.runs {
+            run.readers_at(at, &mut |levels| {
+                least = Some(least.map_or(levels, |least: u32| least & levels));
+            });
+        }
+        least.unwrap_or(0)
     }
 
     /// The levels any reader of the pointer at byte `at` keeps `const`.
     /// `0` where none starts there.
     pub fn most_at(&self, at: u64) -> u32 {
-        self.runs
-            .iter()
-            .filter(|run| run.holds_at(at))
-            .fold(0, |levels, run| levels | run.levels)
+        let mut most = 0;
+        for run in &self.runs {
+            run.readers_at(at, &mut |levels| most |= levels);
+        }
+        most
+    }
+
+    /// How many runs it holds, at every depth: what a layout costs to keep
+    /// and to ask, which grows with the type's shape and not its length.
+    pub fn entries(&self) -> usize {
+        self.runs.iter().map(Run::entries).sum()
     }
 }
 
@@ -1749,7 +1864,8 @@ pub struct Function {
     /// `locals`, and `None` for one the source never wrote: the return place
     /// and every temporary this compiler makes. What lets a reader of the IR
     /// say `p` rather than `_1`. Only [`Function::with_parameters`] and the
-    /// two `push_` methods add to either, so the two are pushed together.
+    /// two `push_` methods add to it, `locals` or `qualifiers`, so the three
+    /// are pushed together.
     names: Vec<Option<Span>>,
     /// What `const` makes of each local, in step with `locals` and pushed
     /// with it, so no local is made without one. See ADR-0139.
@@ -1776,12 +1892,11 @@ pub struct Function {
     /// Whether what it returns is a pointer to `const`, so that a caller
     /// cannot write through it: [`Parameter::reads_only`] for the result.
     returns_reads_only: bool,
-    /// Per local, the levels at which its declared type points at `const`:
-    /// bit `k` set where what `k` dereferences of it read points at an
-    /// object defined `const` (bit `0`, a pointer to `const`). Such a level
-    /// may name read-only storage whatever value it holds, and one that is
-    /// not is a level a write through it is believed to be allowed at. See
-    /// ADR-0120 and ADR-0121.
+    /// Per local, levels at which it points at `const` that a mark added
+    /// beyond what its [`Qualifiers`] declare: bit `k` set where what `k`
+    /// dereferences of it read points at an object defined `const` (bit
+    /// `0`, a pointer to `const`). [`Function::const_levels`] answers the
+    /// two together. See ADR-0120, ADR-0121 and ADR-0139.
     const_levels: Vec<(LocalId, u32)>,
     /// Per temporary, the levels at which the value it was given points at
     /// `const`, where its own type says less: what a cast that drops `const`
