@@ -2244,3 +2244,31 @@ fn a_struct_copy_lays_out_the_pointers_its_type_holds() {
     // argument's copy.
     assert_eq!((holding("f"), holding("main")), (1, 3));
 }
+
+/// A `const` typedef'd array's elements are `const` at the first level of
+/// the pointer it decays to, as the array spelled out with `const`
+/// elements is, and its bytes are read-only (C17 6.7.3 p10).
+///
+/// Mutation: ask the element rather than the array for an array's first
+/// level in `Lowering::const_levels`; this fails, where the corpus does
+/// not.
+#[test]
+fn a_const_typedef_d_array_s_elements_are_const_at_its_first_level() {
+    let lowered = lowered(
+        "typedef char *P[2];\n\
+         int f(void) {\n\
+             const P q;\n\
+             char *const r[2];\n\
+             return q[0] == r[0];\n\
+         }\n\
+         int main(void) { return f(); }\n",
+    );
+    let f = function(&lowered, "f");
+    let q = local_named(&lowered, f, "q");
+    let r = local_named(&lowered, f, "r");
+    assert_eq!(
+        (f.const_levels(q), f.read_only(q)),
+        (f.const_levels(r), f.read_only(r))
+    );
+    assert_eq!((f.const_levels(q), f.read_only(q)), (1, true));
+}
