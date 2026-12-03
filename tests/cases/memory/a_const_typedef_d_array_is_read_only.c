@@ -21,3 +21,20 @@ int a_typedef_d_table_of_pointers(void) {
     ((char **)q)[0] = 0;
     return 0;
 }
+
+// A parameter of the type is a pointer to `const` (C17 6.7.6.3 p7), so a
+// write through it is asked, and a call handing such an array to one is
+// no write (#1414 review).
+void a_parameter(const B p) {
+    if (p) {
+        ((char *)p)[0] = 1;
+    }
+}
+
+int reads(const B p);
+
+int handed_to_a_reader(void) {
+    const B b = "x";
+    reads(b);
+    return 0;
+}
