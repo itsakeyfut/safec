@@ -1953,3 +1953,127 @@ fn an_array_reached_through_a_pointer_decays_to_a_copy_of_the_pointer() {
         .count();
     assert_eq!((copies, addresses), (1, 0));
 }
+
+/// The layout the static named `name` was made with.
+fn layout<'a>(lowered: &'a Lowered, name: &str) -> &'a Qualifiers {
+    let id = lowered
+        .unit
+        .statics()
+        .find(|id| lowered.unit.static_object(*id).name == name)
+        .expect("a static of that name");
+    &lowered.unit.static_object(id).qualifiers
+}
+
+/// A struct's pointers are laid at their members' offsets, each with its
+/// own type's levels, and its own bytes are writable.
+///
+/// Mutation: lay every member at offset 0 in `Lowering::runs`; this
+/// fails.
+#[test]
+fn a_struct_lays_each_pointer_at_its_member_s_offset() {
+    let lowered = lowered(
+        "struct S { const char *a; int n; char **b; const char *const *c; };\n\
+         struct S s;\n\
+         int main(void) { return 0; }\n",
+    );
+    let s = layout(&lowered, "s");
+    assert!(!s.read_only());
+    assert_eq!(
+        [s.least_at(0), s.least_at(8), s.least_at(16), s.least_at(24)],
+        [0b1, 0, 0b0, 0b11]
+    );
+}
+
+/// A union's members are laid over the same bytes: what every reader keeps
+/// is what they agree on, and what any reader keeps is what one of them
+/// does.
+///
+/// Mutation: OR in `Qualifiers::least_at`; this fails.
+#[test]
+fn a_union_s_readers_agree_on_the_least_and_any_keeps_the_most() {
+    let lowered = lowered(
+        "union U { char *a; const char *b; };\n\
+         union U u;\n\
+         int main(void) { return 0; }\n",
+    );
+    let u = layout(&lowered, "u");
+    assert_eq!((u.least_at(0), u.most_at(0)), (0, 0b1));
+}
+
+/// An array of pointers is one run however long it is, and an array of
+/// arrays of pointers is still one: a table is not a run per element.
+///
+/// Mutation: push one run per element in `Lowering::runs`; this fails.
+#[test]
+fn a_table_of_pointers_is_one_run() {
+    let lowered = lowered(
+        "const char *t[1000];\n\
+         const char *grid[100][100];\n\
+         int main(void) { return 0; }\n",
+    );
+    let t = layout(&lowered, "t");
+    assert_eq!(t.runs().len(), 1);
+    assert_eq!(
+        [t.least_at(0), t.least_at(8 * 999), t.least_at(8 * 1000)],
+        [1, 1, 0]
+    );
+    let grid = layout(&lowered, "grid");
+    assert_eq!(grid.runs().len(), 1);
+    assert_eq!(grid.least_at(8 * 9999), 1);
+}
+
+/// An array of structs lays each member's pointer once per element, at
+/// the element's stride, and none between.
+///
+/// Mutation: take the member's own stride rather than the element's in
+/// `Lowering::runs`; this fails.
+#[test]
+fn an_array_of_structs_lays_each_member_at_the_element_s_stride() {
+    let lowered = lowered(
+        "struct P { int n; const char *s; };\n\
+         struct P ps[4];\n\
+         int main(void) { return 0; }\n",
+    );
+    let ps = layout(&lowered, "ps");
+    assert_eq!(
+        [
+            ps.least_at(8),
+            ps.least_at(16),
+            ps.least_at(24),
+            ps.least_at(56),
+            ps.least_at(64)
+        ],
+        [1, 0, 1, 1, 0]
+    );
+}
+
+/// A `const` object's bytes are read-only, and a string literal's are
+/// read-only whatever its type says (C17 6.4.5 p7).
+///
+/// Mutation: answer `false` for `read_only` in `Lowering::qualifiers`;
+/// this fails.
+#[test]
+fn a_const_object_and_a_literal_are_read_only() {
+    let lowered = lowered(
+        "const int k = 1;\n\
+         int w;\n\
+         const char *p = \"abc\";\n\
+         int main(void) { return 0; }\n",
+    );
+    assert!(layout(&lowered, "k").read_only());
+    assert!(!layout(&lowered, "w").read_only());
+    assert!(layout(&lowered, ".str.0").read_only());
+}
+
+/// A function pointer holds no pointer to data.
+///
+/// Mutation: lay a function pointer as a run in `Lowering::runs`; this
+/// fails.
+#[test]
+fn a_function_pointer_is_no_run() {
+    let lowered = lowered(
+        "int (*f)(void);\n\
+         int main(void) { return 0; }\n",
+    );
+    assert!(layout(&lowered, "f").runs().is_empty());
+}
