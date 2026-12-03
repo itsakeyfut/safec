@@ -63,11 +63,17 @@ cases! {
         // A `const` compound literal is storage the program may not modify,
         // as a `const` local is, however a pointer to it lost the
         // qualifier: `SC0417` at the write through the union and at the
-        // one through what `memchr` returned (#1243 review). Mutation: mark
-        // neither the local read-only nor its const levels in
-        // `Lowering::compound`; both writes are silent. Either marking
-        // alone still finds both, as a declared local's does.
+        // one through what `memchr` returned (#1243 review). Mutation:
+        // `Qualifiers::none()` in `Lowering::compound`; both writes are
+        // silent. Its read-only bytes or its const levels alone still find
+        // both, as a declared local's do.
         a_const_compound_literal_is_read_only: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
+        // A function only declared is asked at each parameter's own
+        // levels, past a struct result's hidden pointer and from the
+        // standing prototype (#1448 review), where both calls were
+        // `SC0417`. Mutation: `Qualifiers::none()` for a parameter in
+        // `Lowering::signature`; both calls are `SC0417`.
+        a_declared_callee_is_asked_at_each_parameter_s_own_levels: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
         // A wide literal is a read-only static of its element type, which
         // the memory check reads as any: `SC0412` one element past it,
         // `SC0417` at a write into it, and a local array it initializes

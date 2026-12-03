@@ -20,7 +20,8 @@
 use safec_ir::analysis::Conclusion;
 use safec_ir::ir::{
     BinOp, Block, BlockId, Element, Function, LocalId, Operand, Operation, Origin, Parameter,
-    Passes, Place, Projection, Promise, Rvalue, Terminator, TranslationUnit, Ty, TyId, UnOp,
+    Passes, Place, Projection, Promise, Qualifiers, Rvalue, Terminator, TranslationUnit, Ty, TyId,
+    UnOp,
 };
 use safec_ir::nullability;
 use safec_ir::source::{SourceMap, Span};
@@ -131,7 +132,7 @@ fn a_comparison_behind_a_store_through_a_pointer_refines_nothing() {
     // `_1` is `p`, `_2` is `q`, and the return place is `_0`.
     let p = function.parameters().next().expect("a first parameter");
     let q = function.parameters().nth(1).expect("a second parameter");
-    let condition = function.push_local(int);
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -221,7 +222,7 @@ fn a_comparison_above_a_store_to_the_pointer_it_tested_refines_nothing() {
     // `_1` is `p`, `_2` is `q`, and the return place is `_0`.
     let p = function.parameters().next().expect("a first parameter");
     let q = function.parameters().nth(1).expect("a second parameter");
-    let condition = function.push_local(int);
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -301,8 +302,8 @@ fn a_comparison_above_a_storage_boundary_refines_nothing() {
     let (map, names) = sources();
     let (mut unit, mut function, int) = a_unit(&names, &[]);
     let pointer = unit.push_type(Ty::Pointer(int));
-    let p = function.push_local(pointer);
-    let condition = function.push_local(int);
+    let p = function.push_local(pointer, Qualifiers::none());
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -387,7 +388,7 @@ fn a_marker_between_a_comparison_and_its_branch_is_stepped_over() {
     let mut function = Function::new(names.function, int, vec![pointer]);
 
     let p = function.parameters().next().expect("a first parameter");
-    let condition = function.push_local(int);
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -456,8 +457,8 @@ fn storage_beginning_or_ending_leaves_a_pointer_holding_nothing_known() {
     let (mut unit, mut function, int) = a_unit(&names, &[]);
     let pointer = unit.push_type(Ty::Pointer(int));
 
-    let object = function.push_local(int);
-    let p = function.push_local(pointer);
+    let object = function.push_local(int, Qualifiers::none());
+    let p = function.push_local(pointer, Qualifiers::none());
 
     let address = |at: Span| {
         Element::Assign(Operation {
@@ -713,8 +714,8 @@ fn a_pointer_selected_by_an_index_and_read_through_is_not_proved() {
     let pointer = unit.push_type(Ty::Pointer(int));
     let pointer_to_pointer = unit.push_type(Ty::Pointer(pointer));
     let mut function = Function::new(names.function, int, vec![]);
-    let x = function.push_local(pointer);
-    let t = function.push_local(pointer_to_pointer);
+    let x = function.push_local(pointer, Qualifiers::none());
+    let t = function.push_local(pointer_to_pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     function.fill_block(
@@ -770,8 +771,8 @@ fn an_index_after_a_dereference_reads_no_pointer_out_of_memory() {
     let int = unit.push_type(Ty::INT);
     let pointer = unit.push_type(Ty::Pointer(int));
     let mut function = Function::new(names.function, int, vec![]);
-    let x = function.push_local(int);
-    let p = function.push_local(pointer);
+    let x = function.push_local(int, Qualifiers::none());
+    let p = function.push_local(pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     function.fill_block(
@@ -830,8 +831,8 @@ fn a_write_to_another_local_between_a_comparison_and_its_branch_keeps_the_refine
     let mut function = Function::new(names.function, int, vec![pointer]);
 
     let p = function.parameters().next().expect("a first parameter");
-    let x = function.push_local(int);
-    let condition = function.push_local(int);
+    let x = function.push_local(int, Qualifiers::none());
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -898,7 +899,7 @@ fn a_pointer_condition_written_just_above_its_branch_is_refined() {
     let mut function = Function::new(names.function, int, vec![pointer]);
 
     let q = function.parameters().next().expect("a first parameter");
-    let p = function.push_local(pointer);
+    let p = function.push_local(pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -958,7 +959,7 @@ fn a_return_place_written_in_an_earlier_block_is_not_taken_for_the_end() {
     let pointer = unit.push_type(Ty::Pointer(int));
     let mut function =
         Function::new(names.function, pointer, vec![]).promising(Promise::Declared(names.at[0]));
-    let x = function.push_local(int);
+    let x = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let ret = function.reserve_block();
@@ -1006,7 +1007,7 @@ fn a_copy_whose_source_is_overwritten_before_the_branch_refines_only_the_copy() 
 
     let q = function.parameters().next().expect("a first parameter");
     let r = function.parameters().nth(1).expect("a second parameter");
-    let c = function.push_local(pointer);
+    let c = function.push_local(pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -1074,7 +1075,7 @@ fn a_store_through_a_pointer_between_a_copy_and_its_branch_refines_only_the_copy
 
     let q = function.parameters().next().expect("a first parameter");
     let s = function.parameters().nth(1).expect("a second parameter");
-    let c = function.push_local(pointer);
+    let c = function.push_local(pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -1146,7 +1147,7 @@ fn a_storage_boundary_between_a_copy_and_its_branch_refines_only_the_copy() {
     let mut function = Function::new(names.function, int, vec![pointer]);
 
     let q = function.parameters().next().expect("a first parameter");
-    let c = function.push_local(pointer);
+    let c = function.push_local(pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -1240,8 +1241,8 @@ fn a_copy_is_followed_no_further_than_the_write_it_copied() {
 
         let r = function.parameters().next().expect("a first parameter");
         let s = function.parameters().nth(1).expect("a second parameter");
-        let q = function.push_local(pointer);
-        let c = function.push_local(pointer);
+        let q = function.push_local(pointer, Qualifiers::none());
+        let c = function.push_local(pointer, Qualifiers::none());
         let value = computed(s)[row].clone();
 
         let entry = function.reserve_block();
@@ -1320,8 +1321,8 @@ fn a_storage_boundary_of_the_followed_local_ends_the_walk() {
     let mut function = Function::new(names.function, int, vec![pointer]);
 
     let r = function.parameters().next().expect("a first parameter");
-    let q = function.push_local(pointer);
-    let c = function.push_local(pointer);
+    let q = function.push_local(pointer, Qualifiers::none());
+    let c = function.push_local(pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -1436,7 +1437,7 @@ fn two_pointers_dereferenced_at_one_caret_are_each_reported() {
     let pointer = unit.push_type(Ty::Pointer(int));
     let mut function = Function::new(names.function, int, [pointer]);
     let p = function.parameters().next().expect("one parameter");
-    let q = function.push_local(pointer);
+    let q = function.push_local(pointer, Qualifiers::none());
 
     let entry = function.reserve_block();
     function.fill_block(
@@ -1577,6 +1578,7 @@ fn a_nonnull_parameter_a_call_passes_no_argument_for_is_not_proved() {
             name: None,
             reads_only: false,
             passes: Passes::Value,
+            qualifiers: Qualifiers::none(),
         }],
     ));
     let mut function = Function::new(names.function, int, vec![]);
@@ -1639,8 +1641,8 @@ fn a_comparison_before_a_goto_into_the_branch_refines_it_and_one_before_a_call_d
         ));
         let mut function = Function::new(names.function, int, vec![pointer]);
         let p = function.parameters().next().expect("a first parameter");
-        let condition = function.push_local(int);
-        let either = function.push_local(int);
+        let condition = function.push_local(int, Qualifiers::none());
+        let either = function.push_local(int, Qualifiers::none());
 
         let start = function.reserve_block();
         let entry = function.reserve_block();
@@ -1747,7 +1749,7 @@ fn a_goto_back_into_the_entry_block_is_not_its_only_way_in() {
     let p = parameters.next().expect("a first parameter");
     let n = parameters.next().expect("a second parameter");
     drop(parameters);
-    let condition = function.push_local(int);
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let deref = function.reserve_block();
@@ -1824,7 +1826,7 @@ fn a_write_to_the_pointer_after_a_goto_refuses_the_comparison_before_it() {
     let p = parameters.next().expect("a first parameter");
     let r = parameters.next().expect("a second parameter");
     drop(parameters);
-    let condition = function.push_local(int);
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let branch = function.reserve_block();
@@ -1900,7 +1902,7 @@ fn a_null_handed_to_a_function_named_memcpy(defined: bool) -> Vec<nullability::F
     };
 
     let mut function = Function::new(function_name, int, vec![]);
-    let d = function.push_local(pointer);
+    let d = function.push_local(pointer, Qualifiers::none());
     let entry = function.reserve_block();
     let exit = function.reserve_block();
     function.fill_block(
@@ -1979,7 +1981,7 @@ fn a_library_name_declared_with_another_shape_is_read_as_any_call() {
     let callee = unit.push_function(Function::declaration(callee_name, int, [int]));
 
     let mut function = Function::new(function_name, int, vec![]);
-    let x = function.push_local(int);
+    let x = function.push_local(int, Qualifiers::none());
     let entry = function.reserve_block();
     let exit = function.reserve_block();
     function.fill_block(
@@ -2038,7 +2040,7 @@ fn a_library_call_declared_over_a_char_is_read_by_its_row() {
     ));
 
     let mut function = Function::new(function_name, int, vec![]);
-    let d = function.push_local(pointer);
+    let d = function.push_local(pointer, Qualifiers::none());
     let entry = function.reserve_block();
     let exit = function.reserve_block();
     function.fill_block(

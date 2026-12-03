@@ -32,7 +32,7 @@ use safec_ir::cfg::Cfg;
 use safec_ir::dataflow::{Analysis, solve, solve_first_turn_within};
 use safec_ir::ir::{
     BinOp, Block, BlockId, Element, FuncId, Function, LocalId, Operand, Operation, Origin, Place,
-    Projection, Rvalue, Terminator, TranslationUnit, Ty, TyId,
+    Projection, Qualifiers, Rvalue, Terminator, TranslationUnit, Ty, TyId,
 };
 use safec_ir::source::{SourceMap, Span};
 use safec_ir::target::Target;
@@ -374,8 +374,8 @@ fn what_a_loop_writes_and_what_comes_before_it_are_answered_apart() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
-    let b = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
+    let b = function.push_local(int, Qualifiers::none());
 
     // The entry is whichever block was handed id 0, so it is reserved
     // first and filled once the blocks it names exist.
@@ -431,7 +431,7 @@ fn the_back_edge_changes_the_answer_after_the_loop() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let header = function.reserve_block();
@@ -481,7 +481,7 @@ fn as_of_a_loops_first_turn_its_head_holds_what_arrived_from_before_it() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let header = function.reserve_block();
@@ -534,7 +534,7 @@ fn a_local_written_on_one_arm_of_a_branch_is_not_written_after_it() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let taken = function.reserve_block();
@@ -582,7 +582,7 @@ fn a_local_a_call_writes_is_written_after_it() {
     let (_sources, at) = spans();
     let (mut unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
     let called = callee(&mut unit, at);
 
     let entry = function.reserve_block();
@@ -631,8 +631,8 @@ fn the_elements_of_a_block_happen_in_the_order_they_are_written() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
-    let b = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
+    let b = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let after = function.reserve_block();
@@ -677,7 +677,7 @@ fn storage_beginning_leaves_a_local_holding_nothing() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let after = function.reserve_block();
@@ -716,7 +716,7 @@ fn what_a_block_sends_reaches_its_own_successors_and_no_others() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let keeper = function.reserve_block();
@@ -783,8 +783,8 @@ fn a_local_that_is_only_read_is_not_a_local_that_was_written() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let read = function.push_local(int);
-    let written = function.push_local(int);
+    let read = function.push_local(int, Qualifiers::none());
+    let written = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let after = function.reserve_block();
@@ -952,7 +952,9 @@ fn a_function_counting_down() -> (Function, BlockId) {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let locals: Vec<_> = (0..64).map(|_| function.push_local(int)).collect();
+    let locals: Vec<_> = (0..64)
+        .map(|_| function.push_local(int, Qualifiers::none()))
+        .collect();
 
     let entry = function.reserve_block();
     let header = function.reserve_block();
@@ -1160,7 +1162,7 @@ fn an_analysis_that_keys_on_more_than_its_locals_is_not_stopped() {
     let int = unit.push_type(Ty::INT);
     let mut function = Function::new(at, int, []);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let header = function.reserve_block();
@@ -1229,7 +1231,7 @@ fn a_block_nothing_reaches_has_no_answer() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let stranded = function.reserve_block();
@@ -1459,9 +1461,9 @@ fn the_block_an_edge_leaves_is_the_one_whose_elements_it_can_read() {
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
 
-    let pointer = function.push_local(int);
-    let condition = function.push_local(int);
-    let other = function.push_local(int);
+    let pointer = function.push_local(int, Qualifiers::none());
+    let condition = function.push_local(int, Qualifiers::none());
+    let other = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let branch = function.reserve_block();
@@ -1530,8 +1532,8 @@ fn a_condition_no_element_of_the_block_wrote_is_resolved_by_nothing() {
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
 
-    let pointer = function.push_local(int);
-    let condition = function.push_local(int);
+    let pointer = function.push_local(int, Qualifiers::none());
+    let condition = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let branch = function.reserve_block();
@@ -1595,9 +1597,9 @@ fn a_store_through_a_pointer_stops_the_walk_that_resolves_a_condition() {
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
 
-    let pointer = function.push_local(int);
-    let condition = function.push_local(int);
-    let through = function.push_local(int);
+    let pointer = function.push_local(int, Qualifiers::none());
+    let condition = function.push_local(int, Qualifiers::none());
+    let through = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let branch = function.reserve_block();
@@ -1701,7 +1703,7 @@ fn a_sequence_of_loops_is_walked_a_bounded_number_of_times_per_block() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let loops: Vec<(BlockId, BlockId)> = (0..20)
@@ -1764,7 +1766,7 @@ fn loops_in_sequence_inside_a_loop_are_walked_a_bounded_number_of_times_per_bloc
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let outer = function.reserve_block();
@@ -1865,7 +1867,7 @@ fn a_block_inside_a_loop_is_answered_from_what_its_predecessors_send_now() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let local = function.push_local(int);
+    let local = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let header = function.reserve_block();
@@ -1944,7 +1946,7 @@ fn a_loop_whose_transfer_would_alternate_still_ends() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let local = function.push_local(int);
+    let local = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let header = function.reserve_block();
@@ -1995,7 +1997,7 @@ fn an_entry_a_back_edge_reaches_still_starts_from_on_entry() {
     let (_sources, at) = spans();
     let (_unit, mut function, int) = a_function(at);
     let origin = Origin::Written(at);
-    let a = function.push_local(int);
+    let a = function.push_local(int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let body = function.reserve_block();

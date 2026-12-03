@@ -2064,13 +2064,13 @@ mod tests {
         // Eight, beside the one `Function::new` makes for what it returns
         // and the last, below.
         for _ in 0..8 {
-            function.push_local(int);
+            function.push_local(int, crate::ir::Qualifiers::none());
         }
         let mut deep = int;
         for _ in 0..depth {
             deep = unit.push_type(Ty::Pointer(deep));
         }
-        function.push_local(deep);
+        function.push_local(deep, crate::ir::Qualifiers::none());
         let blocks: Vec<_> = (0..3).map(|_| function.reserve_block()).collect();
         for pair in blocks.windows(2) {
             function.fill_block(
@@ -2324,10 +2324,10 @@ mod tests {
             ));
             let mut function = Function::new(at, int, [int]);
             let c = function.parameters().next().expect("the one parameter");
-            let t = function.push_local(ptr_ptr);
-            let x = function.push_local(ptr);
-            let u = function.push_local(ptr_ptr);
-            let address = function.push_local(ptr_ptr);
+            let t = function.push_local(ptr_ptr, crate::ir::Qualifiers::none());
+            let x = function.push_local(ptr, crate::ir::Qualifiers::none());
+            let u = function.push_local(ptr_ptr, crate::ir::Qualifiers::none());
+            let address = function.push_local(ptr_ptr, crate::ir::Qualifiers::none());
             Stored {
                 sources,
                 unit,

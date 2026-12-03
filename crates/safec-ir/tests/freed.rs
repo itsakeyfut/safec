@@ -15,7 +15,7 @@
 use safec_ir::analysis::Conclusion;
 use safec_ir::ir::{
     BinOp, Block, BlockId, Element, FuncId, Function, LocalId, Operand, Operation, Origin, Place,
-    Projection, Rvalue, Terminator, TranslationUnit, Ty, TyId, UnOp,
+    Projection, Qualifiers, Rvalue, Terminator, TranslationUnit, Ty, TyId, UnOp,
 };
 use safec_ir::memory::{self, Kind, LostReason, Unproven};
 use safec_ir::source::{SourceMap, Span};
@@ -303,7 +303,7 @@ fn concluded(
 fn a_value_freed_twice_is_unsafe() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let first = function.reserve_block();
@@ -345,7 +345,7 @@ fn a_value_freed_twice_is_unsafe() {
 fn an_allocating_call_handed_a_pointer_leaves_its_allocation_alone() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let handed = function.reserve_block();
@@ -407,7 +407,7 @@ fn a_free_declared_with_another_shape_is_read_as_any_call() {
         free: misdeclared,
         ..callees
     };
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let first = function.reserve_block();
@@ -447,8 +447,8 @@ fn a_free_declared_with_another_shape_is_read_as_any_call() {
 fn a_value_freed_through_a_copy_is_unsafe() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let alias = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let alias = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let aliased = function.reserve_block();
@@ -518,8 +518,8 @@ fn a_parameter_is_an_allocation_site() {
 fn two_allocations_are_two_sites() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let first_held = function.push_local(types.ptr);
-    let second_held = function.push_local(types.ptr);
+    let first_held = function.push_local(types.ptr, Qualifiers::none());
+    let second_held = function.push_local(types.ptr, Qualifiers::none());
 
     let one = function.reserve_block();
     let two = function.reserve_block();
@@ -659,9 +659,9 @@ fn a_join_names_the_earlier_file_before_the_earlier_offset() {
 fn a_free_of_either_of_two_allocations_names_the_earlier() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let one = function.push_local(types.ptr);
-    let other = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let one = function.push_local(types.ptr, Qualifiers::none());
+    let other = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate_one = function.reserve_block();
     let allocate_two = function.reserve_block();
@@ -835,8 +835,8 @@ fn deref(local: LocalId) -> Place {
 fn a_read_through_a_freed_pointer_is_unsafe() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let live = function.reserve_block();
@@ -883,8 +883,8 @@ fn a_read_through_a_freed_pointer_is_unsafe() {
 fn a_write_through_a_freed_pointer_is_unsafe() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -923,8 +923,8 @@ fn a_write_through_a_freed_pointer_is_unsafe() {
 fn a_dereference_of_a_pointer_with_no_allocation_says_nothing() {
     let (sources, names) = sources();
     let (unit, mut function, types, _callees) = a_unit(&names, 0);
-    let value = function.push_local(types.ptr);
-    let other = function.push_local(types.int);
+    let value = function.push_local(types.ptr, Qualifiers::none());
+    let other = function.push_local(types.int, Qualifiers::none());
 
     let entry = function.reserve_block();
     let exit = function.reserve_block();
@@ -957,8 +957,8 @@ fn a_dereference_of_a_pointer_with_no_allocation_says_nothing() {
 fn taking_the_address_of_a_dereference_is_not_a_use() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let taken = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let taken = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -995,8 +995,8 @@ fn taking_the_address_of_a_dereference_is_not_a_use() {
 fn a_use_after_a_free_on_one_path_is_unproven() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let decide = function.reserve_block();
@@ -1047,8 +1047,8 @@ fn a_use_after_a_free_on_one_path_is_unproven() {
 fn a_use_after_two_allocations_names_no_allocation() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let decide = function.reserve_block();
     let first_arm = function.reserve_block();
@@ -1096,8 +1096,8 @@ fn a_free_where_one_site_is_unknown_is_unproven() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 1);
     let given = function.parameters().next().expect("one parameter");
-    let held = function.push_local(types.ptr);
-    let either = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let either = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -1154,7 +1154,7 @@ fn a_free_where_one_site_is_unknown_is_unproven() {
 fn a_site_allocated_on_two_arms_names_no_allocation() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let decide = function.reserve_block();
     let first_arm = function.reserve_block();
@@ -1195,8 +1195,8 @@ fn a_site_allocated_on_two_arms_names_no_allocation() {
 fn a_second_free_keeps_where_the_allocation_was() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -1247,7 +1247,7 @@ fn a_second_free_keeps_where_the_allocation_was() {
 fn a_dereference_in_a_condition_is_a_use() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -1305,7 +1305,7 @@ fn evaluate(local: LocalId, at: Span, then: BlockId) -> Block {
 fn a_place_evaluated_for_nothing_is_a_use() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -1346,7 +1346,7 @@ fn a_place_evaluated_for_nothing_is_a_use() {
 fn evaluating_a_place_moves_no_site() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let discarded = function.reserve_block();
@@ -1427,9 +1427,9 @@ fn evaluating_a_place_moves_no_site() {
 fn a_proof_replaces_the_suspicion_at_one_caret() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let other = function.push_local(types.ptr);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let other = function.push_local(types.ptr, Qualifiers::none());
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate_other = function.reserve_block();
     let release_other = function.reserve_block();
@@ -1521,9 +1521,9 @@ fn a_proof_replaces_the_suspicion_at_one_caret() {
 fn a_suspicion_does_not_displace_the_proof_at_one_caret() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let escape = function.push_local(types.ptr_ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let escape = function.push_local(types.ptr_ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -1574,8 +1574,8 @@ fn a_suspicion_does_not_displace_the_proof_at_one_caret() {
 fn two_proofs_at_one_caret_name_the_earlier_free() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release_late = function.reserve_block();
@@ -1687,11 +1687,11 @@ fn summed(to: LocalId, lhs: LocalId, rhs: LocalId, at: Span, then: BlockId) -> B
 fn an_unfolded_zero_offset_is_followed_as_an_offset_that_may_be_zero() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let p = function.push_local(types.ptr);
-    let q = function.push_local(types.ptr);
-    let pp = function.push_local(types.ptr_ptr);
-    let stepped = function.push_local(types.ptr_ptr);
-    let value = function.push_local(types.int);
+    let p = function.push_local(types.ptr, Qualifiers::none());
+    let q = function.push_local(types.ptr, Qualifiers::none());
+    let pp = function.push_local(types.ptr_ptr, Qualifiers::none());
+    let stepped = function.push_local(types.ptr_ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let alias = function.reserve_block();
@@ -1772,12 +1772,12 @@ fn offset_into(through: LocalId, from: LocalId, by: i128, at: Span, then: BlockI
 fn an_offset_that_moves_the_pointer_proves_no_use_after_free() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let z = function.push_local(types.ptr);
-    let p = function.push_local(types.ptr);
-    let q = function.push_local(types.ptr);
-    let pp = function.push_local(types.ptr_ptr);
-    let qq = function.push_local(types.ptr_ptr);
-    let value = function.push_local(types.int);
+    let z = function.push_local(types.ptr, Qualifiers::none());
+    let p = function.push_local(types.ptr, Qualifiers::none());
+    let q = function.push_local(types.ptr, Qualifiers::none());
+    let pp = function.push_local(types.ptr_ptr, Qualifiers::none());
+    let qq = function.push_local(types.ptr_ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let hold = function.reserve_block();
     let alias = function.reserve_block();
@@ -1854,11 +1854,11 @@ fn an_offset_that_moves_the_pointer_proves_no_use_after_free() {
 fn an_offset_by_a_second_pointer_loses_the_proof() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let one = function.push_local(types.ptr);
-    let other = function.push_local(types.ptr);
-    let q = function.push_local(types.ptr);
-    let r = function.push_local(types.ptr);
-    let p = function.push_local(types.ptr);
+    let one = function.push_local(types.ptr, Qualifiers::none());
+    let other = function.push_local(types.ptr, Qualifiers::none());
+    let q = function.push_local(types.ptr, Qualifiers::none());
+    let r = function.push_local(types.ptr, Qualifiers::none());
+    let p = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate_one = function.reserve_block();
     let allocate_two = function.reserve_block();
@@ -1926,8 +1926,8 @@ fn freed_after(
 ) -> Vec<memory::Finding> {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let p = function.push_local(types.ptr);
-    let moved = function.push_local(types.ptr);
+    let p = function.push_local(types.ptr, Qualifiers::none());
+    let moved = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let operate = function.reserve_block();
@@ -2051,10 +2051,10 @@ fn a_pointer_subtracted_from_a_constant_is_not_proved_to_be_off_the_start() {
 fn an_index_that_is_a_freed_pointer_is_still_reached() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let base = function.push_local(types.ptr);
-    let freed = function.push_local(types.ptr);
-    let element = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let base = function.push_local(types.ptr, Qualifiers::none());
+    let freed = function.push_local(types.ptr, Qualifiers::none());
+    let element = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let allocate_other = function.reserve_block();
@@ -2113,10 +2113,10 @@ fn an_index_that_is_a_freed_pointer_is_still_reached() {
 fn an_index_written_on_the_left_still_carries_the_pointer() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let p = function.push_local(types.ptr);
-    let index = function.push_local(types.int);
-    let element = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let p = function.push_local(types.ptr, Qualifiers::none());
+    let index = function.push_local(types.int, Qualifiers::none());
+    let element = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -2183,10 +2183,10 @@ fn an_allocation_in_a_local_declared_int_is_dropped_beside_a_pointer() {
     // The requirement this program breaks: a `malloc` into a local that is not
     // a pointer. No conforming C reaches it through this frontend today; #236
     // is the hole that does, and a hand-built unit needs no hole.
-    let holder = function.push_local(types.int);
-    let beside = function.push_local(types.ptr);
-    let sum = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let holder = function.push_local(types.int, Qualifiers::none());
+    let beside = function.push_local(types.ptr, Qualifiers::none());
+    let sum = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let add = function.reserve_block();
@@ -2232,9 +2232,9 @@ fn an_allocation_in_a_local_declared_int_is_dropped_beside_a_pointer() {
 fn an_addition_of_two_integers_carries_what_both_hold() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let n = function.push_local(types.int);
-    let m = function.push_local(types.int);
-    let sum = function.push_local(types.int);
+    let n = function.push_local(types.int, Qualifiers::none());
+    let m = function.push_local(types.int, Qualifiers::none());
+    let sum = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let add = function.reserve_block();
@@ -2294,8 +2294,8 @@ fn negated(to: Place, of: LocalId, at: Span, then: BlockId) -> Block {
 fn a_unary_operator_carries_what_its_operand_holds() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let n = function.push_local(types.int);
-    let m = function.push_local(types.int);
+    let n = function.push_local(types.int, Qualifiers::none());
+    let m = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let negate = function.reserve_block();
@@ -2329,9 +2329,9 @@ fn a_unary_operator_carries_what_its_operand_holds() {
 fn a_unary_operator_stored_through_a_pointer_carries_what_its_operand_holds() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let n = function.push_local(types.int);
-    let m = function.push_local(types.int);
-    let pm = function.push_local(types.ptr);
+    let n = function.push_local(types.int, Qualifiers::none());
+    let m = function.push_local(types.int, Qualifiers::none());
+    let pm = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let take = function.reserve_block();
@@ -2387,10 +2387,10 @@ fn a_unary_operator_stored_through_a_pointer_carries_what_its_operand_holds() {
 fn the_address_of_a_dereference_is_not_an_edge_to_the_local() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let other = function.push_local(types.ptr);
-    let alias = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let other = function.push_local(types.ptr, Qualifiers::none());
+    let alias = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let allocate_other = function.reserve_block();
@@ -2464,8 +2464,8 @@ fn nothing(then: BlockId) -> Block {
 fn a_free_sequenced_on_one_arm_only_is_not_a_proof() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let decide = function.reserve_block();
@@ -2537,9 +2537,9 @@ fn a_free_sequenced_on_one_arm_only_is_not_a_proof() {
 fn a_call_into_a_local_whose_address_escaped() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let escape = function.push_local(types.ptr_ptr);
-    let shared = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let escape = function.push_local(types.ptr_ptr, Qualifiers::none());
+    let shared = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let escaped = function.reserve_block();
@@ -2604,7 +2604,7 @@ fn a_call_into_a_local_whose_address_escaped() {
 fn a_call_written_through_a_pointer_gives_the_pointer_nothing() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let pointer = function.push_local(types.ptr_ptr);
+    let pointer = function.push_local(types.ptr_ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let release = function.reserve_block();
@@ -2660,8 +2660,8 @@ fn a_call_written_through_a_pointer_gives_the_pointer_nothing() {
 fn a_read_of_a_site_handed_to_a_second_allocation_is_not_carried_to_its_free() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let live = function.reserve_block();
@@ -2699,8 +2699,8 @@ fn a_read_of_a_site_handed_to_a_second_allocation_is_not_carried_to_its_free() {
 fn a_read_with_the_span_of_a_later_free_is_still_carried_to_it() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let live = function.reserve_block();
@@ -2746,8 +2746,8 @@ fn a_read_with_the_span_of_a_later_free_is_still_carried_to_it() {
 fn a_read_reaching_past_a_later_free_is_still_carried_to_it() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let live = function.reserve_block();
@@ -2797,7 +2797,7 @@ fn a_read_reaching_past_a_later_free_is_still_carried_to_it() {
 fn what_a_call_was_handed_is_carried_as_it_was_before_the_call() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let handed = function.reserve_block();
@@ -2859,8 +2859,8 @@ fn what_a_call_was_handed_is_carried_as_it_was_before_the_call() {
 fn a_read_in_an_argument_with_no_marker_is_reported_unproven() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let argument = function.reserve_block();
@@ -2923,9 +2923,9 @@ fn a_read_in_an_argument_with_no_marker_is_reported_unproven() {
 fn a_read_carried_to_an_allocating_call_is_not_reported() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let value = function.push_local(types.int);
-    let second = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
+    let second = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let handed = function.reserve_block();
@@ -2988,14 +2988,14 @@ fn a_read_carried_to_an_allocating_call_is_not_reported() {
 fn a_write_whose_type_this_check_cannot_name_distrusts_every_escaped_local() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
-    let sharer = function.push_local(types.ptr);
-    let alias = function.push_local(types.ptr_ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let sharer = function.push_local(types.ptr, Qualifiers::none());
+    let alias = function.push_local(types.ptr_ptr, Qualifiers::none());
     // Declared `int`, so `*bogus` has no type at all. No C program declares a
     // pointer this way; `docs/c-family.md` asks that another frontend be able
     // to build the shape, and this is what it costs when one does.
-    let bogus = function.push_local(types.int);
-    let value = function.push_local(types.int);
+    let bogus = function.push_local(types.int, Qualifiers::none());
+    let value = function.push_local(types.int, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let share = function.reserve_block();
@@ -3075,7 +3075,7 @@ fn given_a_constant(to: LocalId, value: i128, at: Span, then: BlockId) -> Block 
 fn a_local_given_a_constant_forgets_the_site_it_held() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let held = function.push_local(types.ptr);
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let first = function.reserve_block();
@@ -3118,9 +3118,9 @@ fn a_local_given_a_constant_forgets_the_site_it_held() {
 fn a_local_given_a_constant_forgets_the_set_it_freed() {
     let (sources, names) = sources();
     let (unit, mut function, types, callees) = a_unit(&names, 0);
-    let one = function.push_local(types.ptr);
-    let other = function.push_local(types.ptr);
-    let held = function.push_local(types.ptr);
+    let one = function.push_local(types.ptr, Qualifiers::none());
+    let other = function.push_local(types.ptr, Qualifiers::none());
+    let held = function.push_local(types.ptr, Qualifiers::none());
 
     let allocate = function.reserve_block();
     let again = function.reserve_block();
@@ -3180,7 +3180,7 @@ fn a_free_after_the_write_into_the_return_place_is_not_asked_about() {
         let (sources, names) = sources();
         let (unit, _, types, callees) = a_unit(&names, 0);
         let mut function = Function::new(names.function, types.ptr, []);
-        let p = function.push_local(types.ptr);
+        let p = function.push_local(types.ptr, Qualifiers::none());
         let returned = function.return_place();
 
         let allocate = function.reserve_block();
@@ -3234,10 +3234,10 @@ fn a_free_of_a_byte_read_out_of_memory_proves_nothing() {
     let (mut unit, mut function, types, callees) = a_unit(&names, 0);
     let char_ty = unit.push_type(Ty::CHAR);
     let bytes = unit.push_type(Ty::Pointer(char_ty));
-    let table = function.push_local(types.ptr_ptr);
-    let held = function.push_local(types.ptr);
-    let through = function.push_local(bytes);
-    let byte = function.push_local(char_ty);
+    let table = function.push_local(types.ptr_ptr, Qualifiers::none());
+    let held = function.push_local(types.ptr, Qualifiers::none());
+    let through = function.push_local(bytes, Qualifiers::none());
+    let byte = function.push_local(char_ty, Qualifiers::none());
 
     let make_table = function.reserve_block();
     let make_held = function.reserve_block();
@@ -3351,7 +3351,7 @@ fn defined_under(name: &str) -> (Vec<memory::Finding>, Span) {
     };
 
     let mut function = Function::new(function_name, int, vec![]);
-    let held = function.push_local(ptr);
+    let held = function.push_local(ptr, Qualifiers::none());
     let allocate = function.reserve_block();
     let called = function.reserve_block();
     let freed = function.reserve_block();

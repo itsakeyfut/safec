@@ -1,0 +1,120 @@
+Target "x86_64-pc-windows-msvc"
+Static ".str.0" "char[4]" internal bytes 100 101 102 0
+Static ".str.1" "char[4]" internal bytes 100 101 102 0
+Function a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:11:10 "returns_a_struct" declared
+  Local "_0" "void" return
+  Local "_1" "struct #0 *" parameter _Nonnull made struct-return
+  Local "_2" "char **" parameter "qq"
+Function a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:12:6 "unprototyped" declared
+  Local "_0" "void" return
+  Local "_1" "char **" parameter "qq"
+Function a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:15:5 "through_a_struct_result"
+  Local "_0" "int" return
+  Local "_1" "char *" "q"
+  Local "_2" "char (*)[4]"
+  Local "_3" "char *"
+  Local "_4" "struct #0" "s"
+  Local "_5" "char **"
+  Local "_6" "struct #0"
+  Local "_7" "struct #0 *"
+  Local "_8" "struct #0 *"
+  Local "_9" "struct #0 *"
+  Local "_10" "struct #0 *"
+  Local "_11" "int *"
+  Block "bb0" entry
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:16:21 generated
+      Destination "_2"
+      Static ".str.0"
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:16:21 generated
+      Destination "_3"
+      Use
+        Copy "_2"
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:16:17 written
+      Destination "_1"
+      Use
+        Copy "_3"
+    Sequenced a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:16:21 generated
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:35 written
+      Destination "_5"
+      Address
+        Place "_1"
+    ArgumentsEvaluated a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:18 generated
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:18 generated
+      Destination "_7"
+      Address
+        Place "_6"
+    Call a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:18 written "returns_a_struct" "bb1"
+      Copy "_7"
+      Copy "_5"
+  Block "bb1"
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:14 generated
+      Destination "_8"
+      Address
+        Place "_4"
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:14 generated
+      Destination "_9"
+      Address
+        Place "_6"
+    Call a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:14 written "memcpy" "bb2"
+      Copy "_8"
+      Copy "_9"
+      Constant 8
+  Block "bb2"
+    Sequenced a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:18 generated
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:18:12 generated
+      Destination "_10"
+      Address
+        Place "_4"
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:18:12 written
+      Destination "_11"
+      Address
+        Place "_10"
+          Deref
+            Field
+              Member 0
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:18:5 written
+      Destination "_0"
+      Use
+        Copy "_11"
+          Deref
+    Sequenced a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:18:12 generated
+    Return
+Function a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:21:5 "through_a_later_prototype"
+  Local "_0" "int" return
+  Local "_1" "char *" "q"
+  Local "_2" "char (*)[4]"
+  Local "_3" "char *"
+  Local "_4" "char **"
+  Block "bb0" entry
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:22:21 generated
+      Destination "_2"
+      Static ".str.1"
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:22:21 generated
+      Destination "_3"
+      Use
+        Copy "_2"
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:22:17 written
+      Destination "_1"
+      Use
+        Copy "_3"
+    Sequenced a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:22:21 generated
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:23:18 written
+      Destination "_4"
+      Address
+        Place "_1"
+    ArgumentsEvaluated a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:23:5 generated
+    Call a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:23:5 written "unprototyped" "bb1"
+      Copy "_4"
+  Block "bb1"
+    Sequenced a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:23:5 generated
+    Operation a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:24:5 written
+      Destination "_0"
+      Use
+        Constant 0
+    Sequenced a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:24:12 generated
+    Return
+Function a_declared_callee_is_asked_at_each_parameter_s_own_levels.c:17:14 "memcpy" declared
+  Local "_0" "void *" return
+  Local "_1" "void *" parameter
+  Local "_2" "void *" parameter
+  Local "_3" "unsigned long long" parameter

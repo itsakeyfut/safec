@@ -56,7 +56,7 @@ fn the_type_a_place_reaches_follows_its_projections() {
     // A projection that does not fit is not a panic: the interpreter asks
     // this before it resolves anything, and stopping with a sentence is
     // what it promises. Only a hand-built unit gets here.
-    let holding = function.push_local(int);
+    let holding = function.push_local(int, crate::ir::Qualifiers::none());
     assert_eq!(
         unit.place_ty(&function, &Place::new(holding, vec![Projection::Deref])),
         None
@@ -414,7 +414,7 @@ fn an_operation_can_say_nobody_wrote_it() {
     let mut unit = TranslationUnit::new(a_target());
     let int = unit.push_type(Ty::INT);
     let mut function = Function::new(at, int, []);
-    let temporary = function.push_local(int);
+    let temporary = function.push_local(int, crate::ir::Qualifiers::none());
 
     let write = |origin| Operation {
         place: Place::local(temporary),
@@ -452,7 +452,7 @@ fn two_functions_with_one_name_have_two_ids() {
 
     let first = Function::new(at, int, []);
     let mut second = Function::new(at, int, []);
-    let scratch = second.push_local(character);
+    let scratch = second.push_local(character, crate::ir::Qualifiers::none());
 
     let first = unit.push_function(first);
     let second = unit.push_function(second);
@@ -483,9 +483,9 @@ fn an_address_can_be_taken_of_an_element() {
     let pointer = unit.push_type(Ty::Pointer(int));
 
     let mut function = Function::new(at, pointer, []);
-    let array = function.push_local(int);
-    let index = function.push_local(int);
-    let p = function.push_local(pointer);
+    let array = function.push_local(int, crate::ir::Qualifiers::none());
+    let index = function.push_local(int, crate::ir::Qualifiers::none());
+    let p = function.push_local(pointer, crate::ir::Qualifiers::none());
 
     let element = Place::new(
         array,
@@ -527,7 +527,7 @@ fn a_loop_is_built_by_reserving_the_block_it_jumps_back_to() {
     let mut unit = TranslationUnit::new(a_target());
     let int = unit.push_type(Ty::INT);
     let mut function = Function::new(at, int, []);
-    let counter = function.push_local(int);
+    let counter = function.push_local(int, crate::ir::Qualifiers::none());
 
     let header = function.reserve_block();
     let exit = function.push_block(Block {
@@ -590,7 +590,7 @@ fn a_call_says_where_it_is_and_may_write_nowhere() {
 
     let free = unit.push_function(Function::declaration(at, void, [pointer]));
     let mut caller = Function::new(at, void, []);
-    let p = caller.push_local(pointer);
+    let p = caller.push_local(pointer, crate::ir::Qualifiers::none());
     let after = caller.push_block(Block {
         elements: Vec::new(),
         terminator: Terminator::Return,
@@ -717,8 +717,8 @@ fn a_branch_is_threaded_only_through_an_empty_rebranch_on_its_own_local() {
 
     for (empty, same) in [(true, true), (false, true), (true, false)] {
         let mut function = Function::new(at, int, []);
-        let tested = function.push_local(int);
-        let other = function.push_local(int);
+        let tested = function.push_local(int, crate::ir::Qualifiers::none());
+        let other = function.push_local(int, crate::ir::Qualifiers::none());
         let ends = |function: &mut Function| {
             function.push_block(Block {
                 elements: Vec::new(),
@@ -790,7 +790,7 @@ fn a_branch_is_threaded_along_a_chain_and_never_through_a_place_read_through_a_p
     // A projection on the first branch, then on the second.
     for first_reads_through in [true, false] {
         let mut function = Function::new(at, int, []);
-        let tested = function.push_local(int);
+        let tested = function.push_local(int, crate::ir::Qualifiers::none());
         let ends = function.push_block(Block {
             elements: Vec::new(),
             terminator: Terminator::Return,
@@ -822,7 +822,7 @@ fn a_branch_is_threaded_along_a_chain_and_never_through_a_place_read_through_a_p
     // A chain: the first branch reaches the end only after two passes,
     // since the second re-branch is pushed after the first is looked at.
     let mut function = Function::new(at, int, []);
-    let tested = function.push_local(int);
+    let tested = function.push_local(int, crate::ir::Qualifiers::none());
     let ends = function.push_block(Block {
         elements: Vec::new(),
         terminator: Terminator::Return,
@@ -863,7 +863,7 @@ fn an_array_s_element_is_what_an_index_reaches_and_its_size_is_its_elements() {
 
     let (_sources, at) = spans();
     let mut function = Function::new(at, int, []);
-    let a = function.push_local(array);
+    let a = function.push_local(array, crate::ir::Qualifiers::none());
 
     assert_eq!(
         unit.place_ty(

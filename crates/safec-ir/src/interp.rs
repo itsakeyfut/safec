@@ -1056,10 +1056,10 @@ mod tests {
         let pointer = unit.push_type(Ty::Pointer(int));
 
         let mut main = Function::new(at, int, []);
-        let a = main.push_local(int);
-        let b = main.push_local(int);
-        let p = main.push_local(pointer);
-        let r = main.push_local(pointer);
+        let a = main.push_local(int, crate::ir::Qualifiers::none());
+        let b = main.push_local(int, crate::ir::Qualifiers::none());
+        let p = main.push_local(pointer, crate::ir::Qualifiers::none());
+        let r = main.push_local(pointer, crate::ir::Qualifiers::none());
 
         let write = |place: Place, value: Rvalue| {
             Element::Assign(Operation {
@@ -1113,14 +1113,14 @@ mod tests {
             ty: int,
             linkage: crate::ir::Linkage::External,
             init: StaticInit::Int(5),
-            read_only: false,
+            qualifiers: crate::ir::Qualifiers::none(),
         });
 
         let mut main = Function::new(at, int, []);
-        let x = main.push_local(int);
-        let first = main.push_local(pointer);
-        let second = main.push_local(pointer);
-        let sum = main.push_local(int);
+        let x = main.push_local(int, crate::ir::Qualifiers::none());
+        let first = main.push_local(pointer, crate::ir::Qualifiers::none());
+        let second = main.push_local(pointer, crate::ir::Qualifiers::none());
+        let sum = main.push_local(int, crate::ir::Qualifiers::none());
 
         let write = |place: Place, value: Rvalue| {
             Element::Assign(Operation {
@@ -1253,7 +1253,7 @@ mod tests {
         let mut unit = TranslationUnit::new(a_target());
         let int = unit.push_type(Ty::INT);
         let mut function = Function::new(at, int, []);
-        let holding = function.push_local(int);
+        let holding = function.push_local(int, crate::ir::Qualifiers::none());
 
         function.push_block(Block {
             elements: vec![
@@ -1303,7 +1303,7 @@ mod tests {
         });
 
         let mut function = Function::new(at, int, []);
-        let narrow = function.push_local(narrow_ty);
+        let narrow = function.push_local(narrow_ty, crate::ir::Qualifiers::none());
         let write = |place: Place, value: Rvalue| {
             Element::Assign(Operation {
                 place,
@@ -1357,7 +1357,8 @@ mod tests {
         let callee = unit.push_function(callee);
 
         let mut caller = Function::new(at, int, []);
-        let destination = into_a_local.then(|| Place::local(caller.push_local(void)));
+        let destination = into_a_local
+            .then(|| Place::local(caller.push_local(void, crate::ir::Qualifiers::none())));
         let entry = caller.reserve_block();
         let after = caller.push_block(Block {
             elements: vec![Element::Assign(Operation {
@@ -1474,7 +1475,7 @@ mod tests {
         let mut unit = TranslationUnit::new(a_target());
         let int = unit.push_type(Ty::INT);
         let mut function = Function::new(at, int, []);
-        let holding = function.push_local(int);
+        let holding = function.push_local(int, crate::ir::Qualifiers::none());
 
         function.push_block(Block {
             elements: vec![

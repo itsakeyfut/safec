@@ -745,7 +745,7 @@ impl Emitter<'_> {
         // **A `const` object is a `constant`**, as `clang` writes one, so it
         // lands in read-only memory and a write to it faults as it does in
         // `clang`'s build (C17 6.7.3 p6). See ADR-0120.
-        let kind = if object.read_only {
+        let kind = if object.read_only() {
             "constant"
         } else {
             "global"
