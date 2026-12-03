@@ -2083,8 +2083,8 @@ fn a_function_pointer_is_no_run() {
 /// laid out once for the element, not once per pointer: what the layout
 /// costs grows with the type's shape, not with its length.
 ///
-/// Mutation: in `Run::repeated`, lay an element that is a run of its own
-/// one run per pointer; this fails.
+/// Mutation: lay an array out one element at a time in `Lowering::runs`;
+/// this fails.
 #[test]
 fn a_struct_s_table_in_an_array_is_not_laid_out_pointer_by_pointer() {
     let lowered = lowered(

@@ -938,9 +938,9 @@ impl Static {
 /// of structs holding an array of pointers is a run of runs. Laid out one
 /// pointer at a time, `struct { int n; char *t[1 << 24]; } a[2]` made
 /// millions of entries and the memory check paid for them on every static
-/// (#1448 review). Mutation: flatten [`Run::repeated`] into one run per
-/// element; `a_struct_s_table_in_an_array_is_not_laid_out_pointer_by_pointer`
-/// fails.
+/// (#1448 review). Mutation: lay an array out one element at a time in
+/// the C lowering's `Lowering::runs`;
+/// `a_struct_s_table_in_an_array_is_not_laid_out_pointer_by_pointer` fails.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Qualifiers {
     read_only: bool,
