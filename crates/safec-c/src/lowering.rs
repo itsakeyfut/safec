@@ -2200,12 +2200,24 @@ impl<'a> Lowering<'a> {
     /// Whether an object of `ty` may not be modified: `const` at its
     /// innermost element (C17 6.7.3 p6), so `const int a[2]` is and `int
     /// *const p`'s pointee is no business of `p`'s. See ADR-0120.
+    ///
+    /// **`const` on any array on the way down counts**: C17 6.7.3 p10
+    /// makes a qualified array type's elements qualified, and `const B b`
+    /// with `typedef char B[8]` is the array qualified and its `char` not.
+    /// Asked of the element alone, a write through `(char *)b` was silent
+    /// (#1414). Mutation: ask the innermost element alone;
+    /// `a_const_typedef_d_array_is_read_only` goes silent.
     fn read_only(&self, ty: TypeId) -> bool {
         let mut ty = ty;
-        while let Type::Array { element, .. } = self.ast.ty(ty) {
-            ty = *element;
+        loop {
+            if self.ast.is_const(ty) {
+                return true;
+            }
+            match self.ast.ty(ty) {
+                Type::Array { element, .. } => ty = *element,
+                _ => return false,
+            }
         }
-        self.ast.is_const(ty)
     }
 
     /// The place a use of a static is: `*t`, where `t` is a temporary holding
@@ -7895,12 +7907,14 @@ impl<'a> Lowering<'a> {
         let mut levels = 0;
         let mut ty = ty;
         for level in 0..u32::BITS {
-            let pointee = match self.ast.ty(ty) {
-                Type::Pointer(pointee) => *pointee,
-                Type::Array { element, .. } if level == 0 => *element,
+            // An array's elements are as read-only as the array, which may
+            // be `const` where its element type is not (C17 6.7.3 p10).
+            let (pointee, read_only) = match self.ast.ty(ty) {
+                Type::Pointer(pointee) => (*pointee, self.read_only(*pointee)),
+                Type::Array { element, .. } if level == 0 => (*element, self.read_only(ty)),
                 _ => break,
             };
-            if self.read_only(pointee) {
+            if read_only {
                 levels |= 1 << level;
             }
             ty = self.innermost_element(pointee);

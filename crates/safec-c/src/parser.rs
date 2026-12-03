@@ -2894,6 +2894,19 @@ impl Parser<'_> {
             let ty = match self.ast.ty(written) {
                 Type::Array { element, .. } => {
                     let element = *element;
+                    // **A `const` array is a pointer to `const`**: C17
+                    // 6.7.3 p10 makes its elements `const`, which a
+                    // typedef'd array's element type does not say, so
+                    // `const B b` was a `char *` and a write through it
+                    // believed (#1414 review). Mutation: point at the
+                    // element as written;
+                    // `a_const_typedef_d_array_is_read_only`'s
+                    // `a_parameter` goes silent.
+                    let element = if self.ast.is_const(written) {
+                        self.ast.push_const(element)
+                    } else {
+                        element
+                    };
                     let pointer = self.ast.push_type(Type::Pointer(element));
                     // 6.7.6.3 p7: the qualifiers in the brackets are the
                     // pointer's. Mutation: drop them; `a = 0` in

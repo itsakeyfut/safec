@@ -74,6 +74,11 @@ cases! {
         // `SC0417`. Mutation: `Qualifiers::none()` for a parameter in
         // `Lowering::signature`; both calls are `SC0417`.
         a_declared_callee_is_asked_at_each_parameter_s_own_levels: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
+        // `const` on a typedef'd array makes its elements read-only, as the
+        // array spelled out does (#1414). Mutation: ask the innermost
+        // element alone in `Lowering::read_only`; the two typedef
+        // spellings are silent.
+        a_const_typedef_d_array_is_read_only: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
         // A wide literal is a read-only static of its element type, which
         // the memory check reads as any: `SC0412` one element past it,
         // `SC0417` at a write into it, and a local array it initializes
@@ -10269,6 +10274,12 @@ cases! {
         // Mutation: have `refuse_unwritable` not ask `Ast::is_const`; every
         // report goes.
         a_const_object_cannot_be_written: ["--emit", "ast"],
+        // A `const` typedef'd array's elements are `const`, written through
+        // the array, through a parameter of its type, or converted to a
+        // pointer that drops it (#1414 review). Mutation: decay to the
+        // element as written in `Checker::decayed`; `cb[0] = 1` is
+        // accepted.
+        a_const_typedef_d_array_s_element_cannot_be_written: ["--emit", "ast"],
         // C17 6.5.2.3 p3 and p4: a member of a `const` structure, through
         // `.` or `->`, is `const`, and so is an element of its array member
         // (6.7.3 p10). Mutation: leave a member access's type unqualified;

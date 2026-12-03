@@ -1,0 +1,25 @@
+error[SC0318]: the left operand of `=` cannot be written to
+   ╭─[ a_const_typedef_d_array_s_element_cannot_be_written.c:9:5 ]
+   │
+ 9 │     cb[0] = 1;
+   │     ──┬──  
+   │       ╰──── this is `const char`
+───╯
+  = note: C17 6.5.16 p2 wants a modifiable lvalue: an object that is not an array, not of an incomplete type and not `const` (C17 6.3.2.1 p1)
+error[SC0318]: the left operand of `=` cannot be written to
+    ╭─[ a_const_typedef_d_array_s_element_cannot_be_written.c:14:5 ]
+    │
+ 14 │     p[0] = 1;
+    │     ──┬─  
+    │       ╰─── this is `const char`
+────╯
+  = note: C17 6.5.16 p2 wants a modifiable lvalue: an object that is not an array, not of an incomplete type and not `const` (C17 6.3.2.1 p1)
+error[SC0302]: cannot initialize `char *` with `char[8]`
+    ╭─[ a_const_typedef_d_array_s_element_cannot_be_written.c:19:15 ]
+    │
+ 19 │     char *q = s;
+    │           ┬   ┬  
+    │           ╰────── this holds `char *`
+    │               │  
+    │               ╰── this is `char[8]`
+────╯
