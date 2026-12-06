@@ -1492,13 +1492,9 @@ impl Allocations<'_> {
                     // written in silence once a cast's levels were carried
                     // apart (#1165 review). Mutation: read `const_levels`;
                     // `written_through_a_void_cast_argument` goes silent.
-                    let levels = super::parts::ReadOnly::levels(self.value_levels(
-                        function,
-                        place.local,
-                        value,
-                    ))
-                    .below(depth)
-                    .below(1);
+                    let levels = super::parts::ReadOnly::levels(function.held_levels(place.local))
+                        .below(depth)
+                        .below(1);
                     if levels == super::parts::ReadOnly::NONE {
                         continue;
                     }
