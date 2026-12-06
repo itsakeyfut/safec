@@ -1,0 +1,30 @@
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:14:5 ]
+    │
+ 14 │     pp = (char **)&sv;
+    │     ────────┬────────  
+    │             ╰────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:17:28 ]
+    │
+ 17 │ char **in_an_initializer = (char **)&sv;
+    │                            ──────┬─────  
+    │                                  ╰─────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:20:5 ]
+    │
+ 20 │     pp = (char **)&sv.s;
+    │     ─────────┬─────────  
+    │              ╰─────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy

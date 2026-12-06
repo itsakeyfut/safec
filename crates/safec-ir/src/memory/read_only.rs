@@ -15,6 +15,70 @@ use super::known::Known;
 use super::store::{Landing, StoreKind, Written};
 use super::{Finding, Kind};
 
+impl Allocations<'_> {
+    /// Every level at which what `local` holds may point at `const`: what
+    /// its value was marked with ([`Function::held_levels`]), and below
+    /// the storage it may name, the levels every reader of the pointer that
+    /// storage holds at its position keeps. A cast between pointer types changes
+    /// no storage, so it drops none of them: `(char **)&sv`, with `sv` a
+    /// `struct { const char *s; }`, names `sv`, whose pointer at offset 0
+    /// points at `const` (#1435). See ADR-0139.
+    ///
+    /// **What every reader keeps, not what any one does**: a union's
+    /// pointer read as `char *` where another member is `const char *` may
+    /// hold a writable buffer, and taken at the `const` reader's levels,
+    /// `u.a = buf; g(u.a);` was `SC0417`. Whatever a store put there was
+    /// asked at that same least reader (#1432), so what the bytes hold
+    /// keeps every reader's levels or was reported where it was stored.
+    /// The owner's decision on #1435.
+    ///
+    /// **Not level 0 of what it names**, which is asked of the storage by
+    /// name ([`Known::read_only_of`], [`read_only_locals`]). **A position
+    /// not known as one byte asks every pointer the storage holds**, which
+    /// over-asks where asking fewer would believe a write. A heap block's
+    /// contents keep their own marks (`Cell::may_hold_read_only`), and what
+    /// this check does not follow keeps the rules it has.
+    ///
+    /// Mutation: answer `function.held_levels(local)` alone; the `sv` lines
+    /// of `a_value_takes_the_levels_of_the_storage_it_names` go silent.
+    /// Mutation: `most_at` for a known byte; its `read_through_a_union`
+    /// is reported.
+    pub(super) fn value_levels(
+        &self,
+        function: &Function,
+        local: crate::ir::LocalId,
+        known: &Known,
+    ) -> u32 {
+        let held = &known.points_to[local];
+        let mut levels = function.held_levels(local);
+        for named in held.names.ones() {
+            let qualifiers = match named {
+                super::index::Referent::Local(named) => {
+                    match function.qualifiers_at(super::index::Idx::index(named)) {
+                        Some(qualifiers) => qualifiers,
+                        None => continue,
+                    }
+                }
+                super::index::Referent::Static(slot) => {
+                    &self
+                        .unit
+                        .static_object(self.statics[super::index::Idx::index(slot)])
+                        .qualifiers
+                }
+                super::index::Referent::Heap(_) | super::index::Referent::Unknown(_) => continue,
+            };
+            let below = match held.position.at {
+                super::parts::At::Bytes(at) => qualifiers.least_at(at),
+                super::parts::At::Moved
+                | super::parts::At::Within { .. }
+                | super::parts::At::Unknown => qualifiers.most_anywhere(),
+            };
+            levels |= below << 1;
+        }
+        levels
+    }
+}
+
 /// The locals of `function` defined `const`, by their position.
 fn read_only_locals(function: &Function) -> Vec<LocalIdx> {
     function
@@ -562,6 +626,10 @@ pub(super) fn stored_read_only(
     // `*(char **)CG = "ab"` with `CG` a `const char *[2]` lands where every
     // reader keeps `const`, and asked at the cast's type alone was reported
     // (#1165 review). A reader recorded for the memory takes levels away.
+    // **The marks alone, not `Allocations::value_levels`**: this is the
+    // receiver's levels, which a union's readers keep at the least (#1433),
+    // and the most any reader keeps would believe a store into the one
+    // that does not.
     let declared = function
         .held_levels(operation.place.local)
         .checked_shr(u32::try_from(depth).unwrap_or(u32::MAX))

@@ -1,0 +1,189 @@
+Target "x86_64-pc-windows-msvc"
+Static "sv" "struct #0" internal [ 0: address ".str.0" 0 1: 1 ]
+Static "pp" "char **" external zero
+Static "in_an_initializer" "char **" external address "sv" 0
+Static "tv" "struct #1" internal zero
+Static "u" "union #2" internal zero
+Static "buf" "char[4]" internal zero
+Static ".str.0" "char[2]" internal bytes 120 0
+Function a_value_takes_the_levels_of_the_storage_it_names.c:13:6 "in_a_function"
+  Local "_0" "void" return
+  Local "_1" "char ***"
+  Local "_2" "struct #0 *"
+  Local "_3" "char **"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:14:5 generated
+      Destination "_1"
+      Static "pp"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:14:20 generated
+      Destination "_2"
+      Static "sv"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:14:10 written
+      Destination "_3"
+      Use
+        Copy "_2"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:14:5 written
+      Destination "_1"
+        Deref
+      Use
+        Copy "_3"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:14:5 generated
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:19:6 "through_the_member"
+  Local "_0" "void" return
+  Local "_1" "char ***"
+  Local "_2" "struct #0 *"
+  Local "_3" "char **"
+  Local "_4" "char **"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:20:5 generated
+      Destination "_1"
+      Static "pp"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:20:20 generated
+      Destination "_2"
+      Static "sv"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:20:20 written
+      Destination "_3"
+      Address
+        Place "_2"
+          Deref
+            Field
+              Member 0
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:20:10 written
+      Destination "_4"
+      Use
+        Copy "_3"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:20:5 written
+      Destination "_1"
+        Deref
+      Use
+        Copy "_4"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:20:5 generated
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:29:6 "not_const"
+  Local "_0" "void" return
+  Local "_1" "char ***"
+  Local "_2" "struct #1 *"
+  Local "_3" "char **"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:30:5 generated
+      Destination "_1"
+      Static "pp"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:30:20 generated
+      Destination "_2"
+      Static "tv"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:30:10 written
+      Destination "_3"
+      Use
+        Copy "_2"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:30:5 written
+      Destination "_1"
+        Deref
+      Use
+        Copy "_3"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:30:5 generated
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:37:6 "g" declared
+  Local "_0" "void" return
+  Local "_1" "void *" parameter
+Function a_value_takes_the_levels_of_the_storage_it_names.c:45:6 "read_through_a_union"
+  Local "_0" "void" return
+  Local "_1" "union #2 *"
+  Local "_2" "char **"
+  Local "_3" "char (*)[4]"
+  Local "_4" "char *"
+  Local "_5" "union #2 *"
+  Local "_6" "char **"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:46:5 generated
+      Destination "_1"
+      Static "u"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:46:5 written
+      Destination "_2"
+      Address
+        Place "_1"
+          Deref
+            Field
+              Member 0
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:46:11 generated
+      Destination "_3"
+      Static "buf"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:46:11 generated
+      Destination "_4"
+      Use
+        Copy "_3"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:46:5 written
+      Destination "_2"
+        Deref
+      Use
+        Copy "_4"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:46:5 generated
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:47:7 generated
+      Destination "_5"
+      Static "u"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:47:7 written
+      Destination "_6"
+      Address
+        Place "_5"
+          Deref
+            Field
+              Member 0
+    ArgumentsEvaluated a_value_takes_the_levels_of_the_storage_it_names.c:47:5 generated
+    Call a_value_takes_the_levels_of_the_storage_it_names.c:47:5 written "g" "bb1"
+      Copy "_6"
+        Deref
+  Block "bb1"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:47:5 generated
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:10:23 ".statics"
+  Local "_0" "void" return
+  Local "_1" "struct #0 *"
+  Local "_2" "char **"
+  Local "_3" "char (*)[2]"
+  Local "_4" "char *"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:10:23 generated
+      Destination "_1"
+      Static "sv"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:10:23 generated
+      Destination "_2"
+      Address
+        Place "_1"
+          Deref
+            Field
+              Member 0
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:10:23 generated
+      Destination "_3"
+      Static ".str.0"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:10:23 generated
+      Destination "_4"
+      Use
+        Copy "_3"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:10:23 initialized
+      Destination "_2"
+        Deref
+      Use
+        Copy "_4"
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:17:28 ".statics"
+  Local "_0" "void" return
+  Local "_1" "char ***"
+  Local "_2" "struct #0 *"
+  Local "_3" "char **"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:17:28 generated
+      Destination "_1"
+      Static "in_an_initializer"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:17:38 generated
+      Destination "_2"
+      Static "sv"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:17:28 written
+      Destination "_3"
+      Use
+        Copy "_2"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:17:28 initialized
+      Destination "_1"
+        Deref
+      Use
+        Copy "_3"
+    Return
