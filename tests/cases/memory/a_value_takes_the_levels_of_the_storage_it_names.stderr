@@ -1,0 +1,120 @@
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:14:5 ]
+    │
+ 14 │     pp = (char **)&sv;
+    │     ────────┬────────  
+    │             ╰────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:17:28 ]
+    │
+ 17 │ char **in_an_initializer = (char **)&sv;
+    │                            ──────┬─────  
+    │                                  ╰─────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:20:5 ]
+    │
+ 20 │     pp = (char **)&sv.s;
+    │     ─────────┬─────────  
+    │              ╰─────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0413]: this lets a pointer leave that may not point at an object as wide as its type
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:60:5 ]
+    │
+ 60 │     pp = (char **)&es + i;
+    │     ──────────┬──────────  
+    │               ╰──────────── stored here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: let a pointer leave only at the start of a local or of an allocation of constant size, as wide as the type it leaves as
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:60:5 ]
+    │
+ 60 │     pp = (char **)&es + i;
+    │     ──────────┬──────────  
+    │               ╰──────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:66:5 ]
+    │
+ 66 │     g((char **)&s);
+    │     ───────┬──────  
+    │            ╰──────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0413]: this lets a pointer leave that may not point at an object as wide as its type
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:80:5 ]
+    │
+ 80 │     pp = (char **)&rows + i;
+    │     ───────────┬───────────  
+    │                ╰───────────── stored here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: let a pointer leave only at the start of a local or of an allocation of constant size, as wide as the type it leaves as
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:80:5 ]
+    │
+ 80 │     pp = (char **)&rows + i;
+    │     ───────────┬───────────  
+    │                ╰───────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:91:5 ]
+    │
+ 91 │     g(p);
+    │     ──┬─  
+    │       ╰─── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:95:5 ]
+    │
+ 95 │     *q = (char **)&es2;
+    │     ─────────┬────────  
+    │              ╰────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:96:5 ]
+    │
+ 96 │     g(*q);
+    │     ──┬──  
+    │       ╰──── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0403]: this may dereference `q` while it is null
+    ╭─[ a_value_takes_the_levels_of_the_storage_it_names.c:95:5 ]
+    │
+ 95 │     *q = (char **)&es2;
+    │     ─────────┬────────  
+    │              ╰────────── this check cannot say this is not null
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: test this pointer against null before reading through it

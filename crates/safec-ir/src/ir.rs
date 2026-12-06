@@ -1058,6 +1058,16 @@ impl Run {
         }
     }
 
+    /// The levels any pointer of this run is read at, at every depth.
+    fn levels_anywhere(&self) -> u32 {
+        match &self.holds {
+            Holds::Pointer(levels) => *levels,
+            Holds::Layout(runs) => runs
+                .iter()
+                .fold(0, |levels, run| levels | run.levels_anywhere()),
+        }
+    }
+
     /// How many runs this is, at every depth.
     fn entries(&self) -> usize {
         1 + match &self.holds {
@@ -1126,6 +1136,16 @@ impl Qualifiers {
             run.readers_at(at, &mut |levels| most |= levels);
         }
         most
+    }
+
+    /// The levels any reader of any pointer it holds keeps `const`: what
+    /// [`Self::most_at`] answers wherever a position is not one known
+    /// byte, since asking more levels than a pointer there keeps only
+    /// over-asks, where asking fewer would believe a write.
+    pub fn most_anywhere(&self) -> u32 {
+        self.runs
+            .iter()
+            .fold(0, |levels, run| levels | run.levels_anywhere())
     }
 
     /// How many runs it holds, at every depth: what a layout costs to keep
@@ -2228,6 +2248,13 @@ impl Function {
     /// What `const` makes of `local`. See ADR-0139.
     pub fn qualifiers(&self, local: LocalId) -> &Qualifiers {
         &self.qualifiers[local.index()]
+    }
+
+    /// What `const` makes of the local at `position`, for an analysis that
+    /// keeps its tables by position and cannot make a [`LocalId`] of one.
+    /// `None` past the last.
+    pub fn qualifiers_at(&self, position: usize) -> Option<&Qualifiers> {
+        self.qualifiers.get(position)
     }
 
     /// What the parameter at `index`, counted from 0, stands for:

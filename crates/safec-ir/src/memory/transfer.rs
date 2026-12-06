@@ -3151,9 +3151,11 @@ impl Analysis for Allocations<'_> {
         if let Element::Assign(operation) = element {
             let local = operation.place.local;
             // **At every level its type says**, not only its first (#1152).
+            // **And below the storage it names** (#1435). See
+            // `Allocations::value_levels`.
             if operation.place.steps().is_empty() {
-                value.points_to[local].read_only |=
-                    super::parts::ReadOnly::levels(function.held_levels(local));
+                let levels = self.value_levels(function, local, value);
+                value.points_to[local].read_only |= super::parts::ReadOnly::levels(levels);
             }
         }
     }

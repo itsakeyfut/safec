@@ -79,6 +79,11 @@ cases! {
         // element alone in `Lowering::read_only`; the two typedef
         // spellings are silent.
         a_const_typedef_d_array_is_read_only: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
+        // A value is read at the levels the storage it names holds its
+        // pointers at, whatever pointer type it was converted to (#1435).
+        // Mutation: answer the marks alone in `Allocations::value_levels`;
+        // the first two `sv` stores go silent.
+        a_value_takes_the_levels_of_the_storage_it_names: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
         // A wide literal is a read-only static of its element type, which
         // the memory check reads as any: `SC0412` one element past it,
         // `SC0417` at a write into it, and a local array it initializes
