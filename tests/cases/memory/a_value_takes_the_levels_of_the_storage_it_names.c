@@ -46,3 +46,18 @@ void read_through_a_union(void) {
     u.a = buf;
     g(u.a);
 }
+
+// At an index this check does not know, a value may name any pointer the
+// storage holds, so it is asked at each (#1435).
+static struct S svs[2] = {{"x", 1}, {"y", 2}};
+
+void at_an_index(int i) {
+    pp = (char **)&svs[i];
+}
+
+// A local's layout is asked as a static's is: `g` may write `**p`, which is
+// the literal `ls.s` holds (#1435).
+void a_local_handed(void) {
+    struct S ls = {"x", 1};
+    g((char **)&ls);
+}
