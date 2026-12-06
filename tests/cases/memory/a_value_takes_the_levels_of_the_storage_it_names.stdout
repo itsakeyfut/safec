@@ -198,7 +198,7 @@ Function a_value_takes_the_levels_of_the_storage_it_names.c:65:6 "a_parameter_ha
   Block "bb2"
     Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:66:5 generated
     Return
-Function a_value_takes_the_levels_of_the_storage_it_names.c:77:6 "moved_into_a_table"
+Function a_value_takes_the_levels_of_the_storage_it_names.c:79:6 "moved_into_a_table"
   Local "_0" "void" return
   Local "_1" "int" parameter "i"
   Local "_2" "char ***"
@@ -206,27 +206,27 @@ Function a_value_takes_the_levels_of_the_storage_it_names.c:77:6 "moved_into_a_t
   Local "_4" "char **"
   Local "_5" "char **"
   Block "bb0" entry
-    Operation a_value_takes_the_levels_of_the_storage_it_names.c:78:5 generated
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:80:5 generated
       Destination "_2"
       Static "pp"
-    Operation a_value_takes_the_levels_of_the_storage_it_names.c:78:20 generated
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:80:20 generated
       Destination "_3"
       Static "rows"
-    Operation a_value_takes_the_levels_of_the_storage_it_names.c:78:10 written
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:80:10 written
       Destination "_4"
       Use
         Copy "_3"
-    Operation a_value_takes_the_levels_of_the_storage_it_names.c:78:10 written
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:80:10 written
       Destination "_5"
       Binary "Add"
         Copy "_4"
         Copy "_1"
-    Operation a_value_takes_the_levels_of_the_storage_it_names.c:78:5 written
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:80:5 written
       Destination "_2"
         Deref
       Use
         Copy "_5"
-    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:78:5 generated
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:80:5 generated
     Return
 Function a_value_takes_the_levels_of_the_storage_it_names.c:65:34 "memcpy" declared
   Local "_0" "void *" return

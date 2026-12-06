@@ -67,10 +67,12 @@ void a_parameter_handed(struct S s) {
 }
 
 // Asked at each pointer at every depth: an array of structs each holding
-// a table is laid out once for the element (#1435).
+// a table is laid out once for the element, and none of its pointers is
+// at the byte the cast names, so only a moved value's question reaches
+// them (#1435).
 struct Rows {
-    const char *t[2];
     int n;
+    const char *t[2];
 };
 extern struct Rows rows[2];
 
