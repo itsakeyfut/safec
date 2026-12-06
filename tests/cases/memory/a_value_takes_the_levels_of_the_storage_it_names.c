@@ -65,3 +65,15 @@ void moved(int i) {
 void a_parameter_handed(struct S s) {
     g((char **)&s);
 }
+
+// Asked at each pointer at every depth: an array of structs each holding
+// a table is laid out once for the element (#1435).
+struct Rows {
+    const char *t[2];
+    int n;
+};
+extern struct Rows rows[2];
+
+void moved_into_a_table(int i) {
+    pp = (char **)&rows + i;
+}
