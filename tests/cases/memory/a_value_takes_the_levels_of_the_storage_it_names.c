@@ -95,3 +95,22 @@ void handed_after_a_load(char ***q) {
     *q = (char **)&es2;
     g(*q);
 }
+
+// A `struct S *` reads a struct one dereference down, not a pointer, so its
+// address handed on, kept, or copied whole asks nothing below it: nothing
+// here writes what `sv.s` points at (#1435 review).
+void use(struct S *);
+struct S *kept;
+static struct S other;
+
+void the_struct_s_address_handed(void) {
+    use(&sv);
+}
+
+void the_struct_s_address_kept(void) {
+    kept = &sv;
+}
+
+void the_struct_copied_whole(void) {
+    other = sv;
+}

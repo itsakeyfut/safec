@@ -27,10 +27,13 @@ impl Allocations<'_> {
     /// **What every reader keeps, not what any one does**: a union's
     /// pointer read as `char *` where another member is `const char *` may
     /// hold a writable buffer, and taken at the `const` reader's levels,
-    /// `u.a = buf; g(u.a);` was `SC0417`. Whatever a store put there was
-    /// asked at that same least reader (#1432), so what the bytes hold
-    /// keeps every reader's levels or was reported where it was stored.
-    /// The owner's decision on #1435.
+    /// `u.a = buf; g(u.a);` was `SC0417`. A store through the union's own
+    /// member is asked at that same least reader (#1432), so what it put
+    /// there keeps every reader's levels or was reported where it was
+    /// stored. **Not yet a store through a kept pointer to a member**, which
+    /// is asked at the pointer's declared levels until #1433 asks it at the
+    /// union's: `const char **k = &u.b; *k = lit; g((char **)&u);` is
+    /// believed until then. The owner's decision on #1435.
     ///
     /// **Not level 0 of what it names**, which is asked of the storage by
     /// name ([`Known::read_only_of`], [`read_only_locals`]). **A position
@@ -51,6 +54,16 @@ impl Allocations<'_> {
     ) -> u32 {
         let held = &known.points_to[local];
         let mut levels = function.held_levels(local);
+        // **Only a value that reads what it names as a pointer**: below a
+        // `struct S *` is a struct, whose readers' levels no receiver of
+        // that type says yet (#1433), so taken there, `use(&sv)` and
+        // `other = sv` were `SC0417` for every struct holding a pointer to
+        // `const` (#1435 review). Mutation: skip this; the `struct S *`
+        // lines of `a_value_takes_the_levels_of_the_storage_it_names` are
+        // reported.
+        if !self.reads_a_pointer_below(function.local(local)) {
+            return levels;
+        }
         for named in held.names.ones() {
             let qualifiers = match named {
                 super::index::Referent::Local(named) => {
@@ -76,6 +89,19 @@ impl Allocations<'_> {
             levels |= below << 1;
         }
         levels
+    }
+
+    /// Whether a value of type `ty` reads a pointer one dereference down:
+    /// a pointer to a pointer, or to an array of them, as `char **` and
+    /// `char *(*)[2]` are.
+    fn reads_a_pointer_below(&self, ty: TyId) -> bool {
+        let Ty::Pointer(mut pointee) = self.unit.ty(ty) else {
+            return false;
+        };
+        while let Ty::Array { element, .. } = self.unit.ty(pointee) {
+            pointee = element;
+        }
+        matches!(self.unit.ty(pointee), Ty::Pointer(_))
     }
 }
 

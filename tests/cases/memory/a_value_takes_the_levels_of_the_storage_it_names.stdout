@@ -8,6 +8,8 @@ Static "buf" "char[4]" internal zero
 Static "es" "struct #3" declared zero
 Static "rows" "struct #4[2]" declared zero
 Static "es2" "struct #0" declared zero
+Static "kept" "struct #0 *" external zero
+Static "other" "struct #0" internal zero
 Static ".str.0" "char[2]" internal bytes 120 0
 Function a_value_takes_the_levels_of_the_storage_it_names.c:13:6 "in_a_function"
   Local "_0" "void" return
@@ -278,6 +280,58 @@ Function a_value_takes_the_levels_of_the_storage_it_names.c:94:6 "handed_after_a
         Deref
   Block "bb1"
     Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:96:5 generated
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:102:6 "use" declared
+  Local "_0" "void" return
+  Local "_1" "struct #0 *" parameter
+Function a_value_takes_the_levels_of_the_storage_it_names.c:106:6 "the_struct_s_address_handed"
+  Local "_0" "void" return
+  Local "_1" "struct #0 *"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:107:10 generated
+      Destination "_1"
+      Static "sv"
+    ArgumentsEvaluated a_value_takes_the_levels_of_the_storage_it_names.c:107:5 generated
+    Call a_value_takes_the_levels_of_the_storage_it_names.c:107:5 written "use" "bb1"
+      Copy "_1"
+  Block "bb1"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:107:5 generated
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:110:6 "the_struct_s_address_kept"
+  Local "_0" "void" return
+  Local "_1" "struct #0 **"
+  Local "_2" "struct #0 *"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:111:5 generated
+      Destination "_1"
+      Static "kept"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:111:13 generated
+      Destination "_2"
+      Static "sv"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:111:5 written
+      Destination "_1"
+        Deref
+      Use
+        Copy "_2"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:111:5 generated
+    Return
+Function a_value_takes_the_levels_of_the_storage_it_names.c:114:6 "the_struct_copied_whole"
+  Local "_0" "void" return
+  Local "_1" "struct #0 *"
+  Local "_2" "struct #0 *"
+  Block "bb0" entry
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:115:5 generated
+      Destination "_1"
+      Static "other"
+    Operation a_value_takes_the_levels_of_the_storage_it_names.c:115:13 generated
+      Destination "_2"
+      Static "sv"
+    Call a_value_takes_the_levels_of_the_storage_it_names.c:115:5 written "memcpy" "bb1"
+      Copy "_1"
+      Copy "_2"
+      Constant 16
+  Block "bb1"
+    Sequenced a_value_takes_the_levels_of_the_storage_it_names.c:115:5 generated
     Return
 Function a_value_takes_the_levels_of_the_storage_it_names.c:65:34 "memcpy" declared
   Local "_0" "void *" return
