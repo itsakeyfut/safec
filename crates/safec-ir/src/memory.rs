@@ -1034,6 +1034,49 @@ fn per_block(locals: usize, depth: usize) -> usize {
     locals.saturating_mul(per_local)
 }
 
+/// What asking values' levels of the layouts they name may cost in one
+/// walk of a block: the most assignments any block holds, each asking
+/// every layout this function's locals and the statics it names hold
+/// (`Allocations::value_levels`), [`LAYOUT_STEP`] apiece. Counted with a
+/// walk's work, so that a function copying a pointer into a deep layout
+/// gives up as `TooLong` rather than running on uncounted (#1435 review).
+/// Mutation: answer `0`;
+/// `a_walk_counts_the_layouts_its_values_may_be_asked_of` fails.
+/// What one run of a layout asked costs against [`MAX_WORK`]'s unit. A
+/// loop of 1,600 copies of a pointer into a layout of 2^18 runs, counted at
+/// one apiece, reached the bound in 16.9 s (debug build), where the bound
+/// is sized for four to eight seconds: about four of its units a run.
+const LAYOUT_STEP: usize = 4;
+
+fn layout_work(unit: &TranslationUnit, function: &Function, statics: &[StaticId]) -> u64 {
+    let entries = function
+        .locals()
+        .map(|local| function.qualifiers(local).entries())
+        .chain(
+            statics
+                .iter()
+                .map(|&id| unit.static_object(id).qualifiers.entries()),
+        )
+        .fold(0_usize, usize::saturating_add);
+    let assignments = function
+        .blocks()
+        .map(|block| {
+            block
+                .elements
+                .iter()
+                .filter(|element| matches!(element, Element::Assign(_)))
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    u64::try_from(
+        entries
+            .saturating_mul(assignments)
+            .saturating_mul(LAYOUT_STEP),
+    )
+    .unwrap_or(u64::MAX)
+}
+
 /// How many `*`s deep the deepest pointer type among `function`'s locals
 /// is, which is as long as a [`Levels`](parts::Levels) in it gets. One
 /// answer for the analysis and for the bound on its size.
@@ -1393,7 +1436,9 @@ fn findings_within(
         // returns, and locals are only ever added, so `per_block` is at least
         // 1,025. A function with no locals would be a division by zero here,
         // which panics and names itself.
-        let walk = u64::try_from(per_block(locals, depth)).unwrap_or(u64::MAX);
+        let walk = u64::try_from(per_block(locals, depth))
+            .unwrap_or(u64::MAX)
+            .saturating_add(layout_work(unit, function, &analysis.statics));
         let max_walks = usize::try_from(max_work / walk).unwrap_or(usize::MAX);
         let Some(solution) = solve_within(&analysis, function, &cfg, max_walks) else {
             findings.push(Finding {
@@ -2263,6 +2308,68 @@ mod tests {
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].kind, Kind::TooLong { walks });
         assert_eq!(findings[0].conclusion, Conclusion::Unknown);
+    }
+
+    /// A walk's work counts the layouts its values may be asked of: a block
+    /// of three assignments in a function holding a layout of 64 runs
+    /// costs `3 * 64` steps a walk past what its locals cost, and one short of
+    /// that budget the function gives up, where at it the function is read.
+    ///
+    /// Mutation: answer `0` in `layout_work`. The function is read one
+    /// short of the budget.
+    #[test]
+    fn a_walk_counts_the_layouts_its_values_may_be_asked_of() {
+        let mut sources = SourceMap::new();
+        let file = sources.add_virtual("t.c", "f");
+        let at = Span::new(file, 0, 1);
+        let mut unit = TranslationUnit::new(
+            Target::from_triple("x86_64-pc-windows-msvc").expect("a known triple"),
+        );
+        let int = unit.push_type(Ty::INT);
+        let mut function = Function::new(at, int, []);
+        let runs = (0..64)
+            .map(|k| crate::ir::Run::pointer(k * 8, 8, 1))
+            .collect();
+        let x = function.push_local(int, crate::ir::Qualifiers::new(false, 0, runs));
+        let block = function.reserve_block();
+        let copy = || {
+            Element::Assign(Operation {
+                place: Place::local(x),
+                value: Rvalue::Use(Operand::Copy(Place::local(x))),
+                origin: Origin::Written(at),
+            })
+        };
+        function.fill_block(
+            block,
+            Block {
+                elements: vec![copy(), copy(), copy()],
+                terminator: Terminator::Return,
+            },
+        );
+        let locals = function.locals().len();
+        let func = unit.push_function(function);
+        let walks = crate::dataflow::solve(
+            &analysis(&sources, &unit, func),
+            unit.function(func),
+            &Cfg::of(unit.function(func)),
+        )
+        .walks();
+        let budget =
+            u64::try_from(walks * (per_block(locals, 0) + 3 * 64 * LAYOUT_STEP)).expect("small");
+        let at_the_budget = findings_within(&sources, &unit, MAX_BYTES, budget);
+        assert!(
+            !at_the_budget
+                .iter()
+                .any(|finding| matches!(finding.kind, Kind::TooLong { .. })),
+            "{at_the_budget:?}"
+        );
+        let short = findings_within(&sources, &unit, MAX_BYTES, budget - 1);
+        assert!(
+            short
+                .iter()
+                .any(|finding| matches!(finding.kind, Kind::TooLong { .. })),
+            "{short:?}"
+        );
     }
 
     /// At the work bound, three walks for three, the function is read.
