@@ -79,3 +79,19 @@ extern struct Rows rows[2];
 void moved_into_a_table(int i) {
     pp = (char **)&rows + i;
 }
+
+// Handed to a function this check cannot read, which may write `**p`, it is
+// asked at the levels it took where it was made, through a local or read
+// back out of memory (#1435). Mutation: in `Allocations::value_levels`,
+// answer the marks alone; both calls are silent.
+extern struct S es2;
+
+void handed_through_a_local(void) {
+    char **p = (char **)&es2;
+    g(p);
+}
+
+void handed_after_a_load(char ***q) {
+    *q = (char **)&es2;
+    g(*q);
+}
