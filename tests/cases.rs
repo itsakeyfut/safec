@@ -84,6 +84,13 @@ cases! {
         // Mutation: answer the marks alone in `Allocations::value_levels`;
         // the first two `sv` stores go silent.
         a_value_takes_the_levels_of_the_storage_it_names: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
+        // A store, a library copy and a call that may store are asked at
+        // the readers of where they land, from its layout (#1433, #1446).
+        // Mutation: answer the fallback in `Allocations::landing_levels`;
+        // `kept` goes silent and `copied_into_a_const_pointer` is reported.
+        // Mutation: answer `false` in `Allocations::lets_store_more_const`;
+        // `passed` goes silent.
+        a_store_is_asked_at_the_readers_of_where_it_lands: ["--emit", "safety-ir", "--target", "x86_64-pc-windows-msvc"],
         // A wide literal is a read-only static of its element type, which
         // the memory check reads as any: `SC0412` one element past it,
         // `SC0417` at a write into it, and a local array it initializes

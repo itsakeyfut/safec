@@ -5,7 +5,8 @@
 
 use crate::analysis::Conclusion;
 use crate::ir::{
-    Element, FuncId, Function, Operand, Origin, Place, Rvalue, Shape, Terminator, Ty, TyId,
+    BinOp, Called, Element, FuncId, Function, Operand, Origin, Place, Rvalue, Shape, Terminator,
+    Ty, TyId,
 };
 use crate::library::Callee;
 
@@ -103,6 +104,227 @@ impl Allocations<'_> {
         }
         matches!(self.unit.ty(pointee), Ty::Pointer(_))
     }
+
+    /// Whether a callee handed `place`, through a parameter read at
+    /// `parameter` levels, may store a pointer to `const` where a reader of
+    /// the storage `place` points at believes it may write: the parameter
+    /// lets `*p` be written and says what it holds points at `const`, and a
+    /// reader of those bytes says it does not. `set(&u.b)` with `void
+    /// set(const char **pp) { *pp = "abc"; }` and `u` a union whose `a` is a
+    /// `char *` stores the literal where `u.a` reads it as writable, and the
+    /// store, made through a parameter, names nothing the callee's body can
+    /// ask (#1433). Only a union's other reader, or a cast, gets here past
+    /// the type check, which holds a pointer argument to its parameter's
+    /// type. See ADR-0139.
+    ///
+    /// **A static, and a local only where its readers disagree**: a cast of
+    /// a local's address is a pointer whose contents this function's later
+    /// reads ask, and asked here as well, `get_into((const int **)a)` with
+    /// `int *a[1]` was reported at the call and again at the write through
+    /// `a[0]`. A local union's `&l.b` matches the parameter, so nothing
+    /// marks what the call wrote, and `g(l.a)` after `set(&l.b)` was
+    /// believed (#1433 review). Mutation: ask no local;
+    /// `a_store_is_asked_at_the_readers_of_where_it_lands`'s
+    /// `passed_a_local_union` goes silent.
+    ///
+    /// Mutation: answer `false`;
+    /// `a_store_is_asked_at_the_readers_of_where_it_lands`'s `passed` goes
+    /// silent.
+    pub(super) fn lets_store_more_const(
+        &self,
+        function: &Function,
+        place: &Place,
+        parameter: u32,
+        known: &Known,
+    ) -> bool {
+        // `*p` itself `const`, nothing is stored through it.
+        if parameter & 1 != 0 || !place.steps().is_empty() {
+            return false;
+        }
+        let claims = parameter >> 1;
+        if claims == 0 {
+            return false;
+        }
+        let held = &known.points_to[place.local];
+        held.names.ones().any(|named| {
+            let (qualifiers, local) = match named {
+                super::index::Referent::Static(slot) => (
+                    Some(
+                        &self
+                            .unit
+                            .static_object(self.statics[super::index::Idx::index(slot)])
+                            .qualifiers,
+                    ),
+                    false,
+                ),
+                super::index::Referent::Local(named) => (
+                    function.qualifiers_at(super::index::Idx::index(named)),
+                    true,
+                ),
+                super::index::Referent::Heap(_) | super::index::Referent::Unknown(_) => {
+                    (None, false)
+                }
+            };
+            let Some(qualifiers) = qualifiers else {
+                return false;
+            };
+            let (least, most) = match held.position.at {
+                super::parts::At::Bytes(at) => {
+                    (qualifiers.least_reader_at(at), qualifiers.most_at(at))
+                }
+                super::parts::At::Moved
+                | super::parts::At::Within { .. }
+                | super::parts::At::Unknown => (
+                    qualifiers.least_reader_anywhere(),
+                    qualifiers.most_anywhere(),
+                ),
+            };
+            least.is_some_and(|least| claims & !least != 0 && (!local || least != most))
+        })
+    }
+
+    /// Whether every byte of the storage `named` is a pointer: a pointer,
+    /// or an array of them however nested.
+    fn pointers_throughout(&self, function: &Function, named: super::index::Referent) -> bool {
+        let ty = match named {
+            super::index::Referent::Local(local) => {
+                function.local_at(super::index::Idx::index(local))
+            }
+            super::index::Referent::Static(slot) => Some(
+                self.unit
+                    .static_object(self.statics[super::index::Idx::index(slot)])
+                    .ty,
+            ),
+            super::index::Referent::Heap(_) | super::index::Referent::Unknown(_) => None,
+        };
+        let Some(mut ty) = ty else {
+            return false;
+        };
+        while let Ty::Array { element, .. } = self.unit.ty(ty) {
+            ty = element;
+        }
+        matches!(self.unit.ty(ty), Ty::Pointer(_))
+    }
+
+    /// The levels every reader of where a write lands keeps `const`, from
+    /// the layouts of the storages it may land in, ANDed: a union's
+    /// readers of those bytes all, whatever pointer the write went through
+    /// (#1433). `fallback` for a storage no layout speaks of, a block or
+    /// what this check does not follow, and wherever the write is not one
+    /// exact dereference through its pointer. See ADR-0139.
+    ///
+    /// `whole` asks every pointer the storage holds, for a library copy,
+    /// which may cover any of them; a store writes the one at its
+    /// position.
+    ///
+    /// Mutation: answer `fallback`; `a_store_is_asked_at_the_readers_of_where_it_lands`'s
+    /// `kept` and `passed` go silent.
+    fn landing_levels(
+        &self,
+        function: &Function,
+        landing: Option<&Landing>,
+        known: &Known,
+        whole: bool,
+        fallback: u32,
+    ) -> u32 {
+        let Some(landing) =
+            landing.filter(|landing| landing.one_step && !landing.through_unrecorded)
+        else {
+            return fallback;
+        };
+        let held = &known.points_to[landing.pointer];
+        held.names
+            .ones()
+            .map(|named| {
+                let qualifiers = match named {
+                    super::index::Referent::Local(named) => {
+                        function.qualifiers_at(super::index::Idx::index(named))
+                    }
+                    super::index::Referent::Static(slot) => Some(
+                        &self
+                            .unit
+                            .static_object(self.statics[super::index::Idx::index(slot)])
+                            .qualifiers,
+                    ),
+                    super::index::Referent::Heap(_) | super::index::Referent::Unknown(_) => None,
+                };
+                // **A copy only into storage that is pointers throughout**:
+                // one may cover bytes no pointer starts at, whose reader a
+                // cast decides, and asked at the pointers' readers alone,
+                // `memcpy(&S.raw, &s, 8)` beside a `const char *` member was
+                // believed (#1433 review). Mutation: skip this;
+                // `copied_into_an_integer_beside_a_const_pointer` goes
+                // silent.
+                if whole && !self.pointers_throughout(function, named) {
+                    return fallback;
+                }
+                let least = qualifiers.and_then(|qualifiers| match held.position.at {
+                    super::parts::At::Bytes(at) if !whole => qualifiers.least_reader_at(at),
+                    super::parts::At::Bytes(_)
+                    | super::parts::At::Moved
+                    | super::parts::At::Within { .. }
+                    | super::parts::At::Unknown => qualifiers.least_reader_anywhere(),
+                });
+                least.unwrap_or(fallback)
+            })
+            .reduce(|here, there| here & there)
+            .unwrap_or(fallback)
+    }
+}
+
+/// Whether `callee`'s body may store through `parameter` into what it
+/// points at, or let the pointer go where something else may: a store
+/// through it, the pointer copied, converted, moved by arithmetic, its
+/// address taken, or handed to a call. A body not here may do anything.
+/// **Only a read through it, or a comparison of it, is no store**, which
+/// is what `count(const char **pp) { return pp && *pp; }` does (#1433
+/// review).
+fn may_store_through(callee: &Function, parameter: crate::ir::LocalId) -> bool {
+    if !callee.is_defined() {
+        return true;
+    }
+    let whole = |operand: &Operand| matches!(operand, Operand::Copy(place) if place.local == parameter && place.steps().is_empty());
+    callee.blocks().any(|block| {
+        let elements = block.elements.iter().any(|element| {
+            let Element::Assign(operation) = element else {
+                return false;
+            };
+            operation.place.local == parameter
+                || match &operation.value {
+                    Rvalue::Use(operand) | Rvalue::Reinterpret(operand) => whole(operand),
+                    // An operator on a pointer gives an integer, except
+                    // arithmetic, which moves it.
+                    Rvalue::Unary { .. } => false,
+                    Rvalue::Binary { op, lhs, rhs } => {
+                        (whole(lhs) || whole(rhs))
+                            && !matches!(
+                                op,
+                                BinOp::Lt
+                                    | BinOp::Gt
+                                    | BinOp::Le
+                                    | BinOp::Ge
+                                    | BinOp::Eq
+                                    | BinOp::Ne
+                            )
+                    }
+                    Rvalue::Address(place) | Rvalue::VaArg(place) => place.local == parameter,
+                    Rvalue::Static(_) => false,
+                }
+        });
+        let terminator = match &block.terminator {
+            Terminator::Call {
+                callee, arguments, ..
+            } => {
+                arguments.iter().any(whole)
+                    || matches!(callee, Called::Through(operand) if whole(operand))
+            }
+            Terminator::Goto(_)
+            | Terminator::Branch { .. }
+            | Terminator::Return
+            | Terminator::Abnormal { .. } => false,
+        };
+        elements || terminator
+    })
 }
 
 /// The locals of `function` defined `const`, by their position.
@@ -556,7 +778,24 @@ pub(super) fn handed_read_only(
         let below = receiver.is_some_and(|receiver| {
             below_read_only(analysis, place, receiver, (1, beyond), &read_only, known)
         });
+        // **Asked only of a callee that may store through it**: `count(&u.b)`
+        // reading `*pp` alone stores nothing (#1433 review). Mutation: ask
+        // every callee; `a_store_is_asked_at_the_readers_of_where_it_lands`'s
+        // `handed_to_a_counter` is reported.
+        let stores_more = match (called, parameters.get(index)) {
+            (Some(called), Some(&parameter)) => {
+                may_store_through(called, parameter)
+                    && analysis.lets_store_more_const(
+                        function,
+                        place,
+                        called.const_levels(parameter),
+                        known,
+                    )
+            }
+            (_, None) | (None, Some(_)) => false,
+        };
         if below
+            || stores_more
             || (!called.is_some_and(|called| called.reads_only_through(index))
                 && names_read_only(argument, &read_only, known))
         {
@@ -652,14 +891,16 @@ pub(super) fn stored_read_only(
     // `*(char **)CG = "ab"` with `CG` a `const char *[2]` lands where every
     // reader keeps `const`, and asked at the cast's type alone was reported
     // (#1165 review). A reader recorded for the memory takes levels away.
-    // **The marks alone, not `Allocations::value_levels`**: this is the
-    // receiver's levels, which a union's readers keep at the least (#1433),
-    // and the most any reader keeps would believe a store into the one
-    // that does not.
+    // **Not `Allocations::value_levels`**, the most any reader keeps,
+    // which would believe a store into a union's reader that keeps less.
+    // **And the readers of where it lands, where a layout says**, whatever
+    // pointer it went through (#1433).
     let declared = function
         .held_levels(operation.place.local)
         .checked_shr(u32::try_from(depth).unwrap_or(u32::MAX))
         .unwrap_or(0);
+    let declared =
+        analysis.landing_levels(function, store.landing.as_ref(), known, false, declared);
     let levels = reader_levels(known, store.landing.as_ref(), declared);
     if below_read_only(
         analysis,
@@ -730,7 +971,11 @@ pub(super) fn copied_read_only(
     // `0`. Mutation: fall back to the destination's `held_levels`;
     // `read_only_storage_below_what_leaves_or_arrives_is_unproven`'s
     // `copied_into_a_static_through_a_const_cast` goes silent.
-    let levels = reader_levels(known, store.landing.as_ref(), 0)
+    // **Where a layout says what every reader of the destination keeps**,
+    // that: `memcpy(&CG, &s, 8)` with `CG` a `const char *` lands where
+    // every reader keeps `const`, and was the false report above (#1446).
+    let declared = analysis.landing_levels(function, store.landing.as_ref(), known, true, 0);
+    let levels = reader_levels(known, store.landing.as_ref(), declared)
         .checked_shl(1)
         .unwrap_or(0);
     if leaves
