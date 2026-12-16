@@ -55,3 +55,19 @@ void copied_into_a_writable_pointer(void) {
     const char *s = "ab";
     memcpy(&G, &s, sizeof s);
 }
+
+// A parameter whose `*pp` is itself `const` stores nothing through it.
+static const char *peek(const char *const *pp) {
+    return pp ? *pp : 0;
+}
+
+void handed_to_a_reader(void) {
+    peek(&u.b);
+}
+
+// A copy that may cover any of a union's pointers is asked at what all of
+// them keep, which here is nothing.
+void copied_into_a_union(void) {
+    const char *s = "ab";
+    memcpy(&u, &s, sizeof s);
+}

@@ -8,6 +8,7 @@ Static ".str.1" "char[4]" internal bytes 97 98 99 0
 Static ".str.2" "char[4]" internal bytes 97 98 99 0
 Static ".str.3" "char[3]" internal bytes 97 98 0
 Static ".str.4" "char[3]" internal bytes 97 98 0
+Static ".str.5" "char[3]" internal bytes 97 98 0
 Function a_store_is_asked_at_the_readers_of_where_it_lands.c:4:6 "g" declared
   Local "_0" "void" return
   Local "_1" "void *" parameter
@@ -266,4 +267,93 @@ Function a_store_is_asked_at_the_readers_of_where_it_lands.c:54:6 "copied_into_a
       Constant 8
   Block "bb1"
     Sequenced a_store_is_asked_at_the_readers_of_where_it_lands.c:56:5 generated
+    Return
+Function a_store_is_asked_at_the_readers_of_where_it_lands.c:60:20 "peek" internal
+  Local "_0" "char *" return
+  Local "_1" "char **" parameter "pp"
+  Local "_2" "char *"
+  Block "bb0" entry
+    Branch a_store_is_asked_at_the_readers_of_where_it_lands.c:61:12 written "bb2" "bb3"
+      Copy "_1"
+  Block "bb1"
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:61:5 written
+      Destination "_0"
+      Use
+        Copy "_2"
+    Sequenced a_store_is_asked_at_the_readers_of_where_it_lands.c:61:12 generated
+    Return
+  Block "bb2"
+    Sequenced a_store_is_asked_at_the_readers_of_where_it_lands.c:61:12 generated
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:61:12 written
+      Destination "_2"
+      Use
+        Copy "_1"
+          Deref
+    Goto "bb1"
+  Block "bb3"
+    Sequenced a_store_is_asked_at_the_readers_of_where_it_lands.c:61:12 generated
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:61:12 written
+      Destination "_2"
+      Use
+        Constant 0
+    Goto "bb1"
+Function a_store_is_asked_at_the_readers_of_where_it_lands.c:64:6 "handed_to_a_reader"
+  Local "_0" "void" return
+  Local "_1" "union #0 *"
+  Local "_2" "char **"
+  Local "_3" "char *"
+  Block "bb0" entry
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:65:11 generated
+      Destination "_1"
+      Static "u"
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:65:11 written
+      Destination "_2"
+      Address
+        Place "_1"
+          Deref
+            Field
+              Member 1
+    ArgumentsEvaluated a_store_is_asked_at_the_readers_of_where_it_lands.c:65:5 generated
+    Call a_store_is_asked_at_the_readers_of_where_it_lands.c:65:5 written "peek" "bb1"
+      Destination "_3"
+      Copy "_2"
+  Block "bb1"
+    Sequenced a_store_is_asked_at_the_readers_of_where_it_lands.c:65:5 generated
+    Return
+Function a_store_is_asked_at_the_readers_of_where_it_lands.c:70:6 "copied_into_a_union"
+  Local "_0" "void" return
+  Local "_1" "char *" "s"
+  Local "_2" "char (*)[3]"
+  Local "_3" "char *"
+  Local "_4" "union #0 *"
+  Local "_5" "char **"
+  Local "_6" "void *"
+  Block "bb0" entry
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:71:21 generated
+      Destination "_2"
+      Static ".str.5"
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:71:21 generated
+      Destination "_3"
+      Use
+        Copy "_2"
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:71:17 written
+      Destination "_1"
+      Use
+        Copy "_3"
+    Sequenced a_store_is_asked_at_the_readers_of_where_it_lands.c:71:21 generated
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:72:13 generated
+      Destination "_4"
+      Static "u"
+    Operation a_store_is_asked_at_the_readers_of_where_it_lands.c:72:16 written
+      Destination "_5"
+      Address
+        Place "_1"
+    ArgumentsEvaluated a_store_is_asked_at_the_readers_of_where_it_lands.c:72:5 generated
+    Call a_store_is_asked_at_the_readers_of_where_it_lands.c:72:5 written "memcpy" "bb1"
+      Destination "_6"
+      Copy "_4"
+      Copy "_5"
+      Constant 8
+  Block "bb1"
+    Sequenced a_store_is_asked_at_the_readers_of_where_it_lands.c:72:5 generated
     Return
