@@ -5,7 +5,8 @@
 
 use crate::analysis::Conclusion;
 use crate::ir::{
-    Element, FuncId, Function, Operand, Origin, Place, Rvalue, Shape, Terminator, Ty, TyId,
+    BinOp, Called, Element, FuncId, Function, Operand, Origin, Place, Rvalue, Shape, Terminator,
+    Ty, TyId,
 };
 use crate::library::Callee;
 
@@ -116,18 +117,22 @@ impl Allocations<'_> {
     /// the type check, which holds a pointer argument to its parameter's
     /// type. See ADR-0139.
     ///
-    /// **Only a static**, which code this function cannot see reads, as a
-    /// store is asked only into memory that leaves: a local's later reads
-    /// are this function's, which the contents the call is believed to
-    /// have written already ask, and asked here as well,
-    /// `get_into((const int **)a)` with `int *a[1]` was reported at the
-    /// call and again at the write through `a[0]`.
+    /// **A static, and a local only where its readers disagree**: a cast of
+    /// a local's address is a pointer whose contents this function's later
+    /// reads ask, and asked here as well, `get_into((const int **)a)` with
+    /// `int *a[1]` was reported at the call and again at the write through
+    /// `a[0]`. A local union's `&l.b` matches the parameter, so nothing
+    /// marks what the call wrote, and `g(l.a)` after `set(&l.b)` was
+    /// believed (#1433 review). Mutation: ask no local;
+    /// `a_store_is_asked_at_the_readers_of_where_it_lands`'s
+    /// `passed_a_local_union` goes silent.
     ///
     /// Mutation: answer `false`;
     /// `a_store_is_asked_at_the_readers_of_where_it_lands`'s `passed` goes
     /// silent.
     pub(super) fn lets_store_more_const(
         &self,
+        function: &Function,
         place: &Place,
         parameter: u32,
         known: &Known,
@@ -142,25 +147,63 @@ impl Allocations<'_> {
         }
         let held = &known.points_to[place.local];
         held.names.ones().any(|named| {
-            let qualifiers = match named {
-                super::index::Referent::Static(slot) => Some(
-                    &self
-                        .unit
-                        .static_object(self.statics[super::index::Idx::index(slot)])
-                        .qualifiers,
+            let (qualifiers, local) = match named {
+                super::index::Referent::Static(slot) => (
+                    Some(
+                        &self
+                            .unit
+                            .static_object(self.statics[super::index::Idx::index(slot)])
+                            .qualifiers,
+                    ),
+                    false,
                 ),
-                super::index::Referent::Local(_)
-                | super::index::Referent::Heap(_)
-                | super::index::Referent::Unknown(_) => None,
+                super::index::Referent::Local(named) => (
+                    function.qualifiers_at(super::index::Idx::index(named)),
+                    true,
+                ),
+                super::index::Referent::Heap(_) | super::index::Referent::Unknown(_) => {
+                    (None, false)
+                }
             };
-            let least = qualifiers.and_then(|qualifiers| match held.position.at {
-                super::parts::At::Bytes(at) => qualifiers.least_reader_at(at),
+            let Some(qualifiers) = qualifiers else {
+                return false;
+            };
+            let (least, most) = match held.position.at {
+                super::parts::At::Bytes(at) => {
+                    (qualifiers.least_reader_at(at), qualifiers.most_at(at))
+                }
                 super::parts::At::Moved
                 | super::parts::At::Within { .. }
-                | super::parts::At::Unknown => qualifiers.least_reader_anywhere(),
-            });
-            least.is_some_and(|least| claims & !least != 0)
+                | super::parts::At::Unknown => (
+                    qualifiers.least_reader_anywhere(),
+                    qualifiers.most_anywhere(),
+                ),
+            };
+            least.is_some_and(|least| claims & !least != 0 && (!local || least != most))
         })
+    }
+
+    /// Whether every byte of the storage `named` is a pointer: a pointer,
+    /// or an array of them however nested.
+    fn pointers_throughout(&self, function: &Function, named: super::index::Referent) -> bool {
+        let ty = match named {
+            super::index::Referent::Local(local) => {
+                function.local_at(super::index::Idx::index(local))
+            }
+            super::index::Referent::Static(slot) => Some(
+                self.unit
+                    .static_object(self.statics[super::index::Idx::index(slot)])
+                    .ty,
+            ),
+            super::index::Referent::Heap(_) | super::index::Referent::Unknown(_) => None,
+        };
+        let Some(mut ty) = ty else {
+            return false;
+        };
+        while let Ty::Array { element, .. } = self.unit.ty(ty) {
+            ty = element;
+        }
+        matches!(self.unit.ty(ty), Ty::Pointer(_))
     }
 
     /// The levels every reader of where a write lands keeps `const`, from
@@ -205,6 +248,16 @@ impl Allocations<'_> {
                     ),
                     super::index::Referent::Heap(_) | super::index::Referent::Unknown(_) => None,
                 };
+                // **A copy only into storage that is pointers throughout**:
+                // one may cover bytes no pointer starts at, whose reader a
+                // cast decides, and asked at the pointers' readers alone,
+                // `memcpy(&S.raw, &s, 8)` beside a `const char *` member was
+                // believed (#1433 review). Mutation: skip this;
+                // `copied_into_an_integer_beside_a_const_pointer` goes
+                // silent.
+                if whole && !self.pointers_throughout(function, named) {
+                    return fallback;
+                }
                 let least = qualifiers.and_then(|qualifiers| match held.position.at {
                     super::parts::At::Bytes(at) if !whole => qualifiers.least_reader_at(at),
                     super::parts::At::Bytes(_)
@@ -217,6 +270,61 @@ impl Allocations<'_> {
             .reduce(|here, there| here & there)
             .unwrap_or(fallback)
     }
+}
+
+/// Whether `callee`'s body may store through `parameter` into what it
+/// points at, or let the pointer go where something else may: a store
+/// through it, the pointer copied, converted, moved by arithmetic, its
+/// address taken, or handed to a call. A body not here may do anything.
+/// **Only a read through it, or a comparison of it, is no store**, which
+/// is what `count(const char **pp) { return pp && *pp; }` does (#1433
+/// review).
+fn may_store_through(callee: &Function, parameter: crate::ir::LocalId) -> bool {
+    if !callee.is_defined() {
+        return true;
+    }
+    let whole = |operand: &Operand| matches!(operand, Operand::Copy(place) if place.local == parameter && place.steps().is_empty());
+    callee.blocks().any(|block| {
+        let elements = block.elements.iter().any(|element| {
+            let Element::Assign(operation) = element else {
+                return false;
+            };
+            operation.place.local == parameter
+                || match &operation.value {
+                    Rvalue::Use(operand) | Rvalue::Reinterpret(operand) => whole(operand),
+                    // An operator on a pointer gives an integer, except
+                    // arithmetic, which moves it.
+                    Rvalue::Unary { .. } => false,
+                    Rvalue::Binary { op, lhs, rhs } => {
+                        (whole(lhs) || whole(rhs))
+                            && !matches!(
+                                op,
+                                BinOp::Lt
+                                    | BinOp::Gt
+                                    | BinOp::Le
+                                    | BinOp::Ge
+                                    | BinOp::Eq
+                                    | BinOp::Ne
+                            )
+                    }
+                    Rvalue::Address(place) | Rvalue::VaArg(place) => place.local == parameter,
+                    Rvalue::Static(_) => false,
+                }
+        });
+        let terminator = match &block.terminator {
+            Terminator::Call {
+                callee, arguments, ..
+            } => {
+                arguments.iter().any(whole)
+                    || matches!(callee, Called::Through(operand) if whole(operand))
+            }
+            Terminator::Goto(_)
+            | Terminator::Branch { .. }
+            | Terminator::Return
+            | Terminator::Abnormal { .. } => false,
+        };
+        elements || terminator
+    })
 }
 
 /// The locals of `function` defined `const`, by their position.
@@ -670,9 +778,19 @@ pub(super) fn handed_read_only(
         let below = receiver.is_some_and(|receiver| {
             below_read_only(analysis, place, receiver, (1, beyond), &read_only, known)
         });
+        // **Asked only of a callee that may store through it**: `count(&u.b)`
+        // reading `*pp` alone stores nothing (#1433 review). Mutation: ask
+        // every callee; `a_store_is_asked_at_the_readers_of_where_it_lands`'s
+        // `handed_to_a_counter` is reported.
         let stores_more = match (called, parameters.get(index)) {
             (Some(called), Some(&parameter)) => {
-                analysis.lets_store_more_const(place, called.const_levels(parameter), known)
+                may_store_through(called, parameter)
+                    && analysis.lets_store_more_const(
+                        function,
+                        place,
+                        called.const_levels(parameter),
+                        known,
+                    )
             }
             (_, None) | (None, Some(_)) => false,
         };

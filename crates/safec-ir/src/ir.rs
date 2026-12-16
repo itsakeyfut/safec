@@ -2284,6 +2284,12 @@ impl Function {
         self.qualifiers.get(position)
     }
 
+    /// The type of the local at `position`, as [`Self::qualifiers_at`]
+    /// reads its layout. `None` past the last.
+    pub fn local_at(&self, position: usize) -> Option<TyId> {
+        self.locals.get(position).copied()
+    }
+
     /// What the parameter at `index`, counted from 0, stands for:
     /// [`Passes::Value`] past the last.
     pub fn passes(&self, index: usize) -> Passes {
