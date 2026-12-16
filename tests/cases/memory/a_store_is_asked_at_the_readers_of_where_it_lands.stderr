@@ -1,0 +1,30 @@
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_store_is_asked_at_the_readers_of_where_it_lands.c:15:5 ]
+    │
+ 15 │     *pb = "abc";
+    │     ─────┬─────  
+    │          ╰─────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_store_is_asked_at_the_readers_of_where_it_lands.c:26:5 ]
+    │
+ 26 │     set(&u.b);
+    │     ────┬────  
+    │         ╰────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy
+error[SC0417]: this may write storage the program may not modify
+    ╭─[ a_store_is_asked_at_the_readers_of_where_it_lands.c:56:5 ]
+    │
+ 56 │     memcpy(&G, &s, sizeof s);
+    │     ────────────┬───────────  
+    │                 ╰───────────── a `const` object or a string literal may be here
+────╯
+  = note: this check belongs to safety level 1
+  = note: this could not be proven, and unproven results are errors in this compilation
+  = help: keep `const` on the pointer, or write to a copy

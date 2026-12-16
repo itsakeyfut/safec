@@ -1058,6 +1058,16 @@ impl Run {
         }
     }
 
+    /// The levels every pointer of this run is read at, at every depth.
+    fn least_anywhere(&self) -> u32 {
+        match &self.holds {
+            Holds::Pointer(levels) => *levels,
+            Holds::Layout(runs) => runs
+                .iter()
+                .fold(u32::MAX, |levels, run| levels & run.least_anywhere()),
+        }
+    }
+
     /// The levels any pointer of this run is read at, at every depth.
     fn levels_anywhere(&self) -> u32 {
         match &self.holds {
@@ -1119,13 +1129,30 @@ impl Qualifiers {
     /// what a union's members over it agree on. `0` where none starts
     /// there.
     pub fn least_at(&self, at: u64) -> u32 {
+        self.least_reader_at(at).unwrap_or(0)
+    }
+
+    /// [`Self::least_at`], and `None` where no pointer starts at `at`, so
+    /// that a reader of the bytes this layout says nothing about is told
+    /// apart from one it says keeps nothing `const`.
+    pub fn least_reader_at(&self, at: u64) -> Option<u32> {
         let mut least = None;
         for run in &self.runs {
             run.readers_at(at, &mut |levels| {
                 least = Some(least.map_or(levels, |least: u32| least & levels));
             });
         }
-        least.unwrap_or(0)
+        least
+    }
+
+    /// The levels every reader of every pointer it holds keeps `const`:
+    /// what a write that may cover any of them is asked at. `None` where
+    /// it holds no pointer.
+    pub fn least_reader_anywhere(&self) -> Option<u32> {
+        self.runs
+            .iter()
+            .map(Run::least_anywhere)
+            .reduce(|here, there| here & there)
     }
 
     /// The levels any reader of the pointer at byte `at` keeps `const`.
